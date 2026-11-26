@@ -235,6 +235,8 @@ function consumeInMemory(email, bucket, minute, limit) {
 
 // 單一語句條件遞增：未超限才 +1 並回傳新值；超限不寫入、回空。超限紀錄每人每額度每分鐘只寫一次。
 async function consume(db, email, bucket, now, rate = RATE) {
+  const limit = rate[bucket] ?? RATE[bucket];
+  if (!Number.isFinite(limit) || limit < 0) throw new Error("Missing or invalid request limit for " + bucket);
   const minute = Math.floor(now / 60_000);
   let row;
   try {
@@ -243,11 +245,11 @@ async function consume(db, email, bucket, now, rate = RATE) {
         "INSERT INTO api_hits (email, bucket, minute, count) VALUES (?, ?, ?, 1) " +
           "ON CONFLICT (email, bucket, minute) DO UPDATE SET count = count + 1 WHERE count < ? RETURNING count",
       )
-      .bind(email, bucket, minute, rate[bucket])
+      .bind(email, bucket, minute, limit)
       .first();
   } catch (error) {
     console.warn("rate limit write failed, using in-memory limit:", String(error?.message || error));
-    if (consumeInMemory(email, bucket, minute, rate[bucket])) return;
+    if (consumeInMemory(email, bucket, minute, limit)) return;
     throw new RateLimited(60 - Math.floor((now % 60_000) / 1000));
   }
   if (row) return;

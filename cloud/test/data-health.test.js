@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { READER_KEYS, RULES, evaluateHealth, readHealthFacts, versionDataDate } from "../lib/data-health.js";
 import { HOLIDAYS, tradingDaysBefore } from "../lib/trading-calendar.js";
-import { DAILY_PUSH_CAP, WRITE_NOTICE_SLOTS, healthNotice, runDataHealthAlert } from "../lib/data-health-alert.js";
+import { DAILY_PUSH_CAP, WRITE_NOTICE_SLOTS, healthNotice, runDataHealthAlert, notifySchedulerFailure } from "../lib/data-health-alert.js";
 import { handle } from "../lib/gate.js";
 import { fakeD1, makeIssuer, claims, fetchJwks, TEAM, MAIN_AUD, APPLY_AUD, OWNER, MIGRATION_FILES } from "./helpers.js";
 import { makeVapid, makeDevice, pushRecorder } from "./push-helpers.js";
@@ -350,7 +350,7 @@ test(`提醒：每天最多送 ${DAILY_PUSH_CAP} 則，超過的留到隔天（�
   assert.equal((await alert(at("2026-11-25T08:00:00"))).notified, 1, "隔天問題還在就送");
 });
 
-test("提醒：休市日不提醒；開關關著、0040 還沒套都什麼都不做", async () => {
+test("提醒：休市日不提醒；關閉時跳過，缺少 0040 時回報失敗", async () => {
   await setupPush();
   await publish(env.DB, "v1", "2026-12-24", "2026-12-24T10:12:00Z");
   assert.deepEqual(await alert(at("2026-12-25T23:00:00")), { problems: 0, notified: 0, recovered: 0 });
@@ -361,7 +361,7 @@ test("提醒：休市日不提醒；開關關著、0040 還沒套都什麼都不
   env.MARKET_ANA_DATA_HEALTH = "owner";
   env.DB = fakeD1(MIGRATION_FILES.filter((f) => f !== "0040_data_health.sql"));
   await publish(env.DB, "v0", "2026-12-23", "2026-12-23T10:12:00Z");
-  assert.deepEqual(await alert(at("2026-12-28T23:00:00")), { skipped: "no_table", problems: 1 });
+  await assert.rejects(alert(at("2026-12-28T23:00:00")), /no such table.*data_health_alerts/i);
 });
 
 // D1 免費方案每天 10 萬列寫入用完時：讀照常、每一次寫入都失敗（2026-11-24 正式站實際發生）
@@ -409,4 +409,14 @@ test("推播字句：停止更新、部分抓取失敗、只有資料日的恢�
   assert.equal(healthNotice("start", [{ label: "國外行情", state: "degraded", since: "2026-11-24T11:02:00Z", detail: "1 檔抓取失敗" }]).body,
     "國外行情：11-24 19:02 起 1 檔抓取失敗");
   assert.equal(healthNotice("end", [{ label: "基金淨值", last_ok_at: "2026-11-21" }]).body, "基金淨值：已恢復，最後更新 11-21");
+});
+
+test("排程失敗只通知站主，同一天重疊執行只認領一次", async () => {
+  await setupPush();
+  const now = at("2026-12-28T13:30:00");
+  const notice = () => notifySchedulerFailure(env, now, { pushFetch: pushes.fetch });
+  await Promise.all([notice(), notice()]);
+  assert.equal(pushes.sent.length, 1);
+  await notice();
+  assert.equal(pushes.sent.length, 1);
 });
