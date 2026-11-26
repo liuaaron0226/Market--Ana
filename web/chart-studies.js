@@ -63,8 +63,11 @@
     return document.createTextNode(value);
   }
 
-  function token(name) {
-    return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  function token(study, name) {
+    const colors = study._colors;
+    if (!colors) return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    if (!colors.has(name)) colors.set(name, study._style.getPropertyValue(name).trim());
+    return colors.get(name);
   }
 
   // 法人買賣超的單位跟著圖走：大盤（成交金額圖）是億元，個股（成交量圖）是股數、顯示成張。
@@ -77,12 +80,10 @@
     return Number.isFinite(value);
   }
 
+  const numberFormats = [0, 1, 2, 3].map(maximumFractionDigits =>
+    new Intl.NumberFormat('zh-TW', { maximumFractionDigits }));
   function formatNumber(value, maximumFractionDigits = 2) {
-    if (!finite(value)) return '缺值';
-    return value.toLocaleString('zh-TW', {
-      minimumFractionDigits: 0,
-      maximumFractionDigits
-    });
+    return finite(value) ? numberFormats[maximumFractionDigits].format(value) : '缺值';
   }
 
   function formatPrice(value) {
@@ -537,8 +538,8 @@
 
     _drawEmpty(canvas, width, height, message) {
       const context = this._canvasSize(canvas, width, height);
-      context.fillStyle = token('--dim');
-      context.font = `12px ${token('--sans') || 'sans-serif'}`;
+      context.fillStyle = token(this, '--dim');
+      context.font = `12px ${token(this, '--sans') || 'sans-serif'}`;
       context.textAlign = 'left';
       context.textBaseline = 'middle';
       context.fillText(message, 8, height / 2);
@@ -550,7 +551,7 @@
       // 和 K 線那一段的十字線（kchart.js）同色、同一個水平位置，上下接起來才是一條線。
       const x = range.geo.l + range.geo.step * (hover - range.start + 0.5);
       context.save();
-      context.strokeStyle = token('--faint');
+      context.strokeStyle = token(this, '--faint');
       context.lineWidth = 1;
       context.setLineDash([3, 3]);
       context.beginPath();
@@ -570,7 +571,7 @@
       const x = geo.l + geo.pw - 4;
       return (context, text, y) => {
         context.save(); context.textAlign = 'right';
-        context.lineJoin = 'round'; context.lineWidth = 3; context.strokeStyle = token('--bg'); context.globalAlpha = .9;
+        context.lineJoin = 'round'; context.lineWidth = 3; context.strokeStyle = token(this, '--bg'); context.globalAlpha = .9;
         if (context.strokeText) context.strokeText(text, x, y);
         context.globalAlpha = 1; context.fillText(text, x, y); context.restore();
       };
@@ -587,7 +588,7 @@
       if (!Number.isInteger(hover) || hover < range.start || hover >= range.end) return null;
       const text = textAt(cross.y);
       context.save();
-      context.font = `500 11.5px ${token('--mono') || 'monospace'}`;
+      context.font = `500 11.5px ${token(this, '--mono') || 'monospace'}`;
       const w = text ? context.measureText(text).width + 12 : 0;
       context.restore();
       return { y: cross.y, text, w };
@@ -598,7 +599,7 @@
       if (!cross) return;
       const { l, pw, inline } = range.geo, y = Math.round(cross.y) + 0.5;
       context.save();
-      context.strokeStyle = token('--faint');
+      context.strokeStyle = token(this, '--faint');
       context.lineWidth = 1;
       context.setLineDash([3, 3]);
       context.beginPath();
@@ -609,7 +610,7 @@
       if (cross.text) {
         const left = inline ? l + pw - cross.w - 2 : l + pw + 4, tagWidth = inline ? cross.w : width - (l + pw + 4) - 2;
         const slot = Math.max(TAG_HEIGHT_PX / 2 + 1, Math.min(height - TAG_HEIGHT_PX / 2 - 1, cross.y));
-        window.KChartTags.draw(context, left, tagWidth, TAG_HEIGHT_PX, [{ name: '', text: cross.text, slot, bg: token('--ink'), fg: token('--bg') }]);
+        window.KChartTags.draw(context, left, tagWidth, TAG_HEIGHT_PX, [{ name: '', text: cross.text, slot, bg: token(this, '--ink'), fg: token(this, '--bg') }]);
       }
       // 驗收用：橫線的高度與標出來的數值。
       this.debugCross = { y, text: cross.text };
@@ -629,7 +630,7 @@
       const tagWidth = range.geo.inline ? 84 : width - (l + pw + 4) - 2;
       // 那一邊剛好是右邊、又有橫線的數值籤時，往左讓出數值籤的寬度
       const left = range.geo.inline ? (cx > l + pw / 2 ? l + 4 : l + pw - tagWidth - 4 - (cross && cross.w ? cross.w + 2 : 0)) : l + pw + 4;
-      const tags = window.KChartTags, paper = token('--bg');
+      const tags = window.KChartTags, paper = token(this, '--bg');
       const items = values(hover).filter(item => finite(item.value)).map(item => ({ ...item, y: y(item.value), fg: paper }));
       tags.draw(context, left, tagWidth, TAG_HEIGHT_PX, tags.place(items, TAG_HEIGHT_PX / 2 + 1, height - TAG_HEIGHT_PX / 2 - 1, TAG_HEIGHT_PX + 2), true);
       // 驗收用：這一天實際標出來的數值。
@@ -656,14 +657,14 @@
       context.beginPath();
       context.rect(geo.l, 0, geo.pw, height);
       context.clip();
-      context.strokeStyle = token('--line');
+      context.strokeStyle = token(this, '--line');
       context.lineWidth = 1;
       context.beginPath();
       context.moveTo(geo.l, Math.round(bottom) + 0.5);
       context.lineTo(geo.l + geo.pw, Math.round(bottom) + 0.5);
       context.stroke();
 
-      context.fillStyle = token('--dim');
+      context.fillStyle = token(this, '--dim');
       for (let index = start; index < end; index += 1) {
         const value = candles[index] && candles[index][key];
         if (!finite(value) || value < 0) continue;
@@ -673,8 +674,8 @@
       }
       context.restore();
 
-      context.fillStyle = token('--dim');
-      context.font = `11px ${token('--mono') || 'monospace'}`;
+      context.fillStyle = token(this, '--dim');
+      context.font = `11px ${token(this, '--mono') || 'monospace'}`;
       context.textAlign = 'left';
       context.textBaseline = 'top';
       const axisText = this._axisText(width, geo);
@@ -689,8 +690,8 @@
       if (maximum === 0) {
         const hasFiniteZero = candles.slice(start, end).some(candle => candle && finite(candle[key]) && candle[key] === 0);
         if (!hasFiniteZero) {
-          context.fillStyle = token('--dim');
-          context.font = `12px ${token('--sans') || 'sans-serif'}`;
+          context.fillStyle = token(this, '--dim');
+          context.font = `12px ${token(this, '--sans') || 'sans-serif'}`;
           context.textBaseline = 'middle';
           context.fillText(
             this.volumeKind === 'amount' ? '可見區間沒有成交金額資料' : '可見區間沒有成交量資料',
@@ -709,7 +710,7 @@
       this._drawPicked('volume', context, width, height, range, value => bottom - value / scale * plotHeight, index => {
         const value = candles[index] && candles[index][key];
         if (this.volumeKind === 'count') return [];
-        return [{ name: '', value, text: formatNumber(this.volumeKind === 'volume' ? value / 1000 : value, 0), bg: token('--dim') }];
+        return [{ name: '', value, text: formatNumber(this.volumeKind === 'volume' ? value / 1000 : value, 0), bg: token(this, '--dim') }];
       }, level);
     }
 
@@ -727,18 +728,18 @@
       const barWidth = Math.max(1, Math.min(14, range.geo.step * .64));
       context.save();
       context.beginPath(); context.rect(range.geo.l, 0, range.geo.pw, height); context.clip();
-      context.strokeStyle = token('--line'); context.lineWidth = 1;
+      context.strokeStyle = token(this, '--line'); context.lineWidth = 1;
       context.beginPath(); context.moveTo(range.geo.l, Math.round(middle) + .5); context.lineTo(range.geo.l + range.geo.pw, Math.round(middle) + .5); context.stroke();
       for (let index = range.start; index < range.end; index += 1) {
         const value = range.candles[index] && range.candles[index][kind];
         if (!finite(value)) continue;
         const x = range.geo.l + range.geo.step * (index - range.start + .5);
         const valueY = y(value);
-        context.fillStyle = value >= 0 ? token('--up') : token('--down');
+        context.fillStyle = value >= 0 ? token(this, '--up') : token(this, '--down');
         context.fillRect(x - barWidth / 2, Math.min(middle, valueY), barWidth, Math.max(1, Math.abs(valueY - middle)));
       }
       context.restore();
-      context.fillStyle = token('--dim'); context.font = `11px ${token('--mono') || 'monospace'}`;
+      context.fillStyle = token(this, '--dim'); context.font = `11px ${token(this, '--mono') || 'monospace'}`;
       context.textAlign = 'left'; context.textBaseline = 'middle';
       const axisText = this._axisText(width, range.geo);
       axisText(context, institutionalText(amplitude, this.volumeKind, true), top + 3);
@@ -753,7 +754,7 @@
       this._drawPicked(kind, context, width, height, range, y, index => {
         const value = range.candles[index] && range.candles[index][kind];
         const lots = formatNumber(Math.abs(value) / 1000, 0);
-        return [{ name: '', value, text: value > 0 ? `+${lots}` : value < 0 ? `−${lots}` : lots, bg: value >= 0 ? token('--up') : token('--down') }];
+        return [{ name: '', value, text: value > 0 ? `+${lots}` : value < 0 ? `−${lots}` : lots, bg: value >= 0 ? token(this, '--up') : token(this, '--down') }];
       }, level);
     }
 
@@ -808,7 +809,7 @@
       context.rect(range.geo.l, 0, range.geo.pw, height);
       context.clip();
 
-      context.strokeStyle = token('--line');
+      context.strokeStyle = token(this, '--line');
       context.lineWidth = 1;
       context.beginPath();
       context.moveTo(range.geo.l, Math.round(zeroY) + 0.5);
@@ -820,7 +821,7 @@
         if (!point || point.ready !== true || !finite(point.hist)) continue;
         const x = range.geo.l + range.geo.step * (index - range.start + 0.5);
         const valueY = y(point.hist);
-        context.fillStyle = point.hist >= 0 ? token('--up') : token('--down');
+        context.fillStyle = point.hist >= 0 ? token(this, '--up') : token(this, '--down');
         context.globalAlpha = 0.78;
         context.fillRect(
           x - barWidth / 2,
@@ -830,12 +831,12 @@
         );
       }
       context.globalAlpha = 1;
-      this._drawMacdLine(context, range, y, 'dif', token('--study-dif'), []);
-      this._drawMacdLine(context, range, y, 'dea', token('--study-dea'), [5, 3]);
+      this._drawMacdLine(context, range, y, 'dif', token(this, '--study-dif'), []);
+      this._drawMacdLine(context, range, y, 'dea', token(this, '--study-dea'), [5, 3]);
       context.restore();
 
-      context.fillStyle = token('--dim');
-      context.font = `11px ${token('--mono') || 'monospace'}`;
+      context.fillStyle = token(this, '--dim');
+      context.font = `11px ${token(this, '--mono') || 'monospace'}`;
       context.textAlign = 'left';
       context.textBaseline = 'middle';
       const axisText = this._axisText(width, range.geo);
@@ -844,8 +845,8 @@
       axisText(context, `−${formatNumber(amplitude / 1.1, 1)}`, bottom - 2);
 
       if (!hasReady) {
-        context.fillStyle = token('--dim');
-        context.font = `12px ${token('--sans') || 'sans-serif'}`;
+        context.fillStyle = token(this, '--dim');
+        context.font = `12px ${token(this, '--sans') || 'sans-serif'}`;
         context.textBaseline = 'middle';
         context.fillText(this.chart.macdNotice || '暖機中：需34根有效日線', range.geo.l + 6, height / 2);
       }
@@ -859,9 +860,9 @@
         const point = macd[index];
         if (!point || point.ready !== true) return [];
         return [
-          { name: 'DIF', value: point.dif, text: formatNumber(point.dif, 1), bg: token('--study-dif') },
-          { name: 'DEA', value: point.dea, text: formatNumber(point.dea, 1), bg: token('--study-dea') },
-          { name: '柱', value: point.hist, text: `${point.hist < 0 ? '−' : '+'}${formatNumber(Math.abs(point.hist), 1)}`, bg: point.hist >= 0 ? token('--up') : token('--down') }
+          { name: 'DIF', value: point.dif, text: formatNumber(point.dif, 1), bg: token(this, '--study-dif') },
+          { name: 'DEA', value: point.dea, text: formatNumber(point.dea, 1), bg: token(this, '--study-dea') },
+          { name: '柱', value: point.hist, text: `${point.hist < 0 ? '−' : '+'}${formatNumber(Math.abs(point.hist), 1)}`, bg: point.hist >= 0 ? token(this, '--up') : token(this, '--down') }
         ];
       }, level);
     }
@@ -876,7 +877,7 @@
       context.beginPath();
       context.rect(range.geo.l, 0, range.geo.pw, height);
       context.clip();
-      context.strokeStyle = token('--line');
+      context.strokeStyle = token(this, '--line');
       context.lineWidth = 1;
       context.setLineDash([4, 4]);
       for (const ref of refs) {
@@ -903,14 +904,14 @@
       }
       context.restore();
 
-      context.fillStyle = token('--dim');
-      context.font = `11px ${token('--mono') || 'monospace'}`;
+      context.fillStyle = token(this, '--dim');
+      context.font = `11px ${token(this, '--mono') || 'monospace'}`;
       context.textAlign = 'left';
       context.textBaseline = 'middle';
       const axisText = this._axisText(width, range.geo);
       for (const ref of refs) axisText(context, String(ref), y(ref));
       if (!hasReady) {
-        context.font = `12px ${token('--sans') || 'sans-serif'}`;
+        context.font = `12px ${token(this, '--sans') || 'sans-serif'}`;
         context.fillText(emptyText, range.geo.l + 6, height / 2);
       }
       this._drawCrosshair(context, height, range);
@@ -1102,6 +1103,8 @@
       for (const extra of this.extras) extra.draw(daily);
       if (!daily) return;
 
+      this._style = getComputedStyle(document.documentElement);
+      this._colors = new Map();
       const width = this._mainWidth();
       const height = width >= 760 ? 132 : 116;
       const range = this._range();
@@ -1109,29 +1112,25 @@
       const selectedIndex = this._selectedIndex(range);
       this._updateReadouts(range, selectedIndex);
 
+      const kind = this.active;
+      const canvas = this.institutionalPanes?.[kind]?.canvas || this[kind + 'Canvas'];
+      if (!canvas) return;
       if (!range.valid) {
-        this._drawEmpty(this.volumeCanvas, width, height, '尚無可顯示的日線量能');
-        this._drawEmpty(this.macdCanvas, width, height, '尚無可顯示的日線MACD');
-        if (this.kdPane) this._drawEmpty(this.kdCanvas, width, height, '尚無可顯示的日線KD');
-        if (this.rsiPane) this._drawEmpty(this.rsiCanvas, width, height, '尚無可顯示的日線RSI');
-        for (const parts of Object.values(this.institutionalPanes || {})) this._drawEmpty(parts.canvas, width, height, '尚無法人資料');
-      } else {
-        const volumeContext = this._canvasSize(this.volumeCanvas, width, height);
-        this._drawVolume(volumeContext, width, height, range);
-        const macdContext = this._canvasSize(this.macdCanvas, width, height);
-        this._drawMacd(macdContext, width, height, range);
-        if (this.kdPane) {
-          this._drawOscillator('kd', this._canvasSize(this.kdCanvas, width, height), width, height, range, this.kd,
-            [['k', token('--study-dif'), []], ['d', token('--study-dea'), [5, 3]]], [80, 20], '暖機中：需49根有效日線');
-        }
-        if (this.rsiPane) {
-          this._drawOscillator('rsi', this._canvasSize(this.rsiCanvas, width, height), width, height, range, this.rsi,
-            [['rsi', token('--study-dif'), []]], [70, 50, 30], '暖機中：需15根有效日線');
-        }
-        for (const [kind, parts] of Object.entries(this.institutionalPanes || {})) {
-          this._drawInstitutional(this._canvasSize(parts.canvas, width, height), width, height, range, kind);
-        }
+        const empty = { volume: '日線量能', macd: '日線MACD', kd: '日線KD', rsi: '日線RSI' };
+        this._drawEmpty(canvas, width, height, empty[kind] ? '尚無可顯示的' + empty[kind] : '尚無法人資料');
+        return;
       }
+
+      const context = this._canvasSize(canvas, width, height);
+      if (kind === 'volume') this._drawVolume(context, width, height, range);
+      else if (kind === 'macd') this._drawMacd(context, width, height, range);
+      else if (kind === 'kd') {
+        this._drawOscillator(kind, context, width, height, range, this.kd,
+          [['k', token(this, '--study-dif'), []], ['d', token(this, '--study-dea'), [5, 3]]], [80, 20], '暖機中：需49根有效日線');
+      } else if (kind === 'rsi') {
+        this._drawOscillator(kind, context, width, height, range, this.rsi,
+          [['rsi', token(this, '--study-dif'), []]], [70, 50, 30], '暖機中：需15根有效日線');
+      } else this._drawInstitutional(context, width, height, range, kind);
     }
   }
 

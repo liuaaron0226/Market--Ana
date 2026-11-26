@@ -284,3 +284,8 @@ body.cm {
 .cm-empty { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; color: var(--dim); font-size: 14px; }
 #rosterEntry:not([hidden]) { display:inline-block; margin:10px 0; color:#73572f; font-weight:600; }
 .roster-gap { color:#754d12; background:#fbedd3; border-radius:6px; padding:4px 9px; }
+
+@media (max-width: 680px) {
+  .seg button { min-height: 44px; }
+  #rosterEntry:not([hidden]) { display: inline-flex; align-items: center; min-height: 44px; margin-block: 0; }
+}

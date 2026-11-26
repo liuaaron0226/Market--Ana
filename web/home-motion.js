@@ -14,8 +14,11 @@
   window.MotionFx.land(['.market-header', '.chart-workspace'].map(sel => document.querySelector(sel)));
 
   // 2. 捲動到才出現
+  let initial = true;
   const io = new IntersectionObserver(entries => {
     entries.forEach(entry => {
+      if (initial && entry.boundingClientRect.top < innerHeight) { io.unobserve(entry.target); return; }
+      initial = false;
       if (!entry.isIntersecting) return;
       io.unobserve(entry.target);
       entry.target.animate(rise, { duration: 420, easing: EASE, fill: 'backwards' });
@@ -23,7 +26,7 @@
   }, { rootMargin: '0px 0px -10% 0px' });
   const readCard = document.querySelector('.read-card');
   // 一開始就在畫面內的不再重播
-  if (readCard && readCard.getBoundingClientRect().top >= innerHeight) io.observe(readCard);
+  if (readCard) io.observe(readCard);
 
   // 4. 切換指標時，新的指標區從切換的方向滑進來（與個股頁相同）。切換鍵收進指標名稱的選單，不再有滑動底塊。
   const host = document.getElementById('chartStudies');
