@@ -391,3 +391,25 @@ test("一段還原出錯不影響其他段", async () => {
     assert.deepEqual(got, [3]);
   } finally { console.warn = warn; }
 });
+
+test("字型完成後錨點上移，即使整頁等高也會跟回原位", async () => {
+  const storage = tabStorage();
+  const home = openPage(HOME, { storage });
+  const section = { id: "chipsSection", offsetTop: 1281, offsetHeight: 460, contains: () => false };
+  home.win.scrollY = 897;
+  home.win.NavReturn.remember("cat", { save: () => "chipsSection", restore() {}, anchor: () => section });
+  await tick();
+  home.fire("pagehide");
+  leftElsewhere(storage);
+  const page = openPage(HOME, { storage, navType: "back_forward", state: home.win.history.state });
+  page.elements.set(section.id, section);
+  page.win.document.fonts = { status: "loading" };
+  page.win.NavReturn.remember("cat", { save: () => section.id, restore() {} });
+  for (let i = 0; i < 400 && page.win.scrollY !== 897; i++) await tick(5);
+  assert.equal(page.win.scrollY, 897);
+  await tick(340);
+  section.offsetTop -= 31;
+  page.win.document.fonts.status = "loaded";
+  await page.win.NavReturn.done();
+  assert.equal(page.win.scrollY, 866);
+});

@@ -37,8 +37,12 @@
   const RELIEF_SETTLE_MS = 160;
   function css(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
   // 價籤用：千元以上取整；以下保留到台股升降單位（最多兩位小數，去掉尾端 0）。
-  function fmtTag(n) { return !Number.isFinite(n) ? '缺值' : n >= 1000 ? fmt(n, 0) : n.toLocaleString('en-US', { maximumFractionDigits: 2 }); }
-  function fmt(n, d = 2) { return Number.isFinite(n) ? n.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }) : '缺值'; }
+  const priceTagFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
+  const fixedFormats = [0, 1, 2].map(digits => new Intl.NumberFormat('en-US', {
+    minimumFractionDigits: digits, maximumFractionDigits: digits
+  }));
+  function fmtTag(n) { return !Number.isFinite(n) ? '缺值' : n >= 1000 ? fmt(n, 0) : priceTagFormat.format(n); }
+  function fmt(n, d = 2) { return Number.isFinite(n) ? fixedFormats[d].format(n) : '缺值'; }
   const hasPrice = candle => ['open', 'high', 'low', 'close'].every(key => Number.isFinite(candle[key]));
 
   // 數值籤（選取那一天的開高低收、指標數值；chart-studies.js 也用這一組）。
@@ -200,10 +204,10 @@
     }
     // 均線的顏色：頁面給的（setMaPeriods 的第二個參數，ma-lines.js 使用者挑的）；沒給就照橘、金、藍、灰、紫、青、褐、玫瑰輪。
     // 給的是 CSS 變數名稱（'--accent'）就在畫的時候才取值：換深淺色主題不用重設
-    maColors() {
+    maColors(readColor = css) {
       const fallback = ['--accent', '--gold', '--study-dif', '--dim', '--ma-purple', '--ma-teal', '--ma-brown', '--ma-rose'];
-      const resolve = value => (String(value).startsWith('--') ? css(value) : value);
-      return this.maPeriods.map((_, index) => resolve((this.maColorList && this.maColorList[index]) || fallback[index % fallback.length]) || css('--dim'));
+      const resolve = value => (String(value).startsWith('--') ? readColor(value) : value);
+      return this.maPeriods.map((_, index) => resolve((this.maColorList && this.maColorList[index]) || fallback[index % fallback.length]) || readColor('--dim'));
     }
     // 判斷線帶 ma、而且自設清單裡已經有同一期數、那條均線也算得出來：合成一條（不另外畫、圖例併到那條均線）。
     // 算不出來（載入的 K 棒不夠）就不合成，照 curveOf 的規則退回畫預測給的那一個價，預測線不會整條不見
@@ -434,6 +438,12 @@
         if (this.opts.onDraw) this.opts.onDraw();   // 圖上方那一行也要清掉上一個週期的數值
         return;
       }
+      const style = getComputedStyle(document.documentElement);
+      const colors = new Map();
+      const css = name => {
+        if (!colors.has(name)) colors.set(name, style.getPropertyValue(name).trim());
+        return colors.get(name);
+      };
       const W = this.host.clientWidth || 600, H = this.opts.height ? this.opts.height(W) : Math.max(300, Math.min(460, W * .56));
       const dpr = DPR(); c.width = W * dpr; c.height = H * dpr; c.style.height = H + 'px';
       const x = c.getContext('2d'); x.setTransform(dpr, 0, 0, dpr, 0, 0); x.clearRect(0, 0, W, H);
@@ -716,7 +726,7 @@
       }
       // 使用者自訂均線（不設上限，預設 MA18／MA45；本人 11-17）。
       // 四條線四種看得出差別的顏色：橘、金、藍、灰（布林通道是更淡的灰帶）
-      const maColors = this.maColors();
+      const maColors = this.maColors(css);
       // 上下範圍只看 K 棒（fitCandles）時，天數長的均線（例如 MA240）可能在範圍外：裁在 K 線區裡，不畫到日期上
       x.save(); x.beginPath(); x.rect(l, t, pw, ph); x.clip();
       this.maPeriods.forEach((p, index) => {

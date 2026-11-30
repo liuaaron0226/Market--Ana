@@ -89,3 +89,24 @@ test("接上今天：歷史裡今天以後的不要，今天的即時 60 分接�
   assert.deepEqual(withToday(history, [{ ...today[0], t: "2026-11-17T13:00:00.000+08:00" }]).length, 1, "今天的資料其實是歷史已有的那天：不重複");
   assert.deepEqual(withToday(history, []), history);
 });
+
+test("D1 write failure serves the fetched bars and backs off before retrying persistence", async () => {
+  const real = fakeD1();
+  let blocked = true;
+  const db = { prepare(sql) {
+    if (blocked && sql.includes("INSERT OR REPLACE")) {
+      return { bind: () => ({ run: async () => { throw Error("write quota"); } }) };
+    }
+    return real.prepare(sql);
+  } };
+  const { calls, fetchImpl } = fugle(() => [bar("2026-11-17", "09", 2220)]);
+  const now = at("2026-11-18T10:00:00+08:00");
+  const read = mins => loadHourly({ db, code: "2330", nowMs: now + mins * 60_000, fugleApiKey: "k", fetchImpl });
+  assert.equal((await read(0))[0].close, 2220);
+  blocked = false;
+  assert.equal((await read(1))[0].close, 2220);
+  assert.equal(calls.length, 1);
+  assert.equal((await read(16))[0].close, 2220);
+  assert.equal((await read(33)).length, 1);
+  assert.equal(calls.length, 2);
+});

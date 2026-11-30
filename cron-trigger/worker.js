@@ -3,7 +3,7 @@
 // 每日更新只做觸發，不碰網站資料；GitHub token 只需要本 repo 的 Actions: write。
 // 2026-11-16 起另外負責自選股關注的每分鐘雲端盯價（WATCH_CRON），那一段才綁網站的資料庫與報價、推播金鑰。
 import { runWatchTick } from "../cloud/lib/watch-tick.js";
-import { runDataHealthAlert } from "../cloud/lib/data-health-alert.js";
+import { runDataHealthAlert, notifySchedulerFailure } from "../cloud/lib/data-health-alert.js";
 
 const REPO = "liuaaron0226/Market--Ana";
 
@@ -102,6 +102,13 @@ export async function runScheduled(cron, scheduledTime, env, { fetcher = fetch, 
 
 export default {
   async scheduled(controller, env, ctx) {
-    ctx.waitUntil(runScheduled(controller.cron, controller.scheduledTime, env).then((r) => console.log(JSON.stringify(r))));
+    ctx.waitUntil(runScheduled(controller.cron, controller.scheduledTime, env).then(
+      result => console.log(JSON.stringify(result)),
+      async error => {
+        try { await notifySchedulerFailure(env, controller.scheduledTime); }
+        catch { console.error("排程失敗通知無法送出"); }
+        throw error;
+      }
+    ));
   },
 };

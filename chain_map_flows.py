@@ -672,6 +672,8 @@ def build(*, d1=None, chain: Mapping[str, Any] | None = None, bootstrap: Mapping
 
 
 def exit_code(summary: Mapping[str, Any]) -> int:
+    if summary.get("r2_current_error"):
+        return 1
     return 0 if summary.get("status") in ("ok", "catching_up", "skipped_no_table", "skipped_no_table_r2",
                                           "d1_write_limit_r2") else 1
 
@@ -693,7 +695,10 @@ MESSAGES = {
 def plain_message(summary: Mapping[str, Any]) -> str:
     template = MESSAGES.get(str(summary.get("status")), "狀態 {status}")
     try:
-        return template.format_map(defaultdict(str, summary))
+        message = template.format_map(defaultdict(str, summary))
+        if summary.get("r2_current_error"):
+            message += "。R2 備援寫入失敗，請檢查本次排程並重試。"
+        return message
     except (KeyError, ValueError):
         return str(summary.get("status"))
 

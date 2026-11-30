@@ -56,31 +56,60 @@ async function fetchHistorical({ code, from, to, fugleApiKey, fetchImpl }) {
   return parseHistorical(await response.json());
 }
 
+// Retain a bounded set of fetched bars when D1 cannot write. Each isolate retries after 15 minutes.
+const recentByDatabase = new WeakMap();
+const WRITE_RETRY_MS = 15 * 60_000;
+function recentFor(db) {
+  if (!recentByDatabase.has(db)) recentByDatabase.set(db, new Map());
+  return recentByDatabase.get(db);
+}
+
 // 讀一檔近 6 個月的 60 分 K（由舊到新，標籤「MM/DD HH:MM」）。缺的先向富果補（有金鑰時）；富果失敗就回 D1 裡已經有的，下次再試。
 export async function loadHourly({ db, code, nowMs, fugleApiKey, fetchImpl = fetch, months = MONTHS_BACK }) {
   const today = taipeiDay(nowMs);
   const state = await db.prepare("SELECT through FROM stock_hourly_state WHERE code = ?").bind(code).first();
   const range = fetchRange({ today, through: state?.through ?? null, months });
+  let fallback = [];
   if (range && fugleApiKey) {
-    try {
-      const rows = await fetchHistorical({ code, ...range, fugleApiKey, fetchImpl });
-      // 全部一次寫進去：D1 一個查詢能帶的參數有上限，所以整批用一個 JSON 參數交給 json_each 展開
-      if (rows.length) {
-        await db.prepare(
-          "INSERT OR REPLACE INTO stock_hourly_candles (code, t, open, high, low, close, volume) " +
-          "SELECT ?, json_extract(value, '$.t'), json_extract(value, '$.open'), json_extract(value, '$.high'), json_extract(value, '$.low'), " +
-          "json_extract(value, '$.close'), json_extract(value, '$.volume') FROM json_each(?)",
-        ).bind(code, JSON.stringify(rows)).run();
+    const recent = recentFor(db);
+    const key = [code, range.from, range.to].join(':');
+    const cached = recent.get(key);
+    if (cached && nowMs < cached.retryAt) {
+      fallback = cached.rows;
+    } else {
+      recent.delete(key);
+      let rows;
+      try { rows = await fetchHistorical({ code, ...range, fugleApiKey, fetchImpl }); }
+      catch { /* Keep serving saved history and retry the provider on the next request. */ }
+      if (rows) {
+        try {
+          if (rows.length) {
+            await db.prepare(
+              "INSERT OR REPLACE INTO stock_hourly_candles (code, t, open, high, low, close, volume) " +
+              "SELECT ?, json_extract(value, '$.t'), json_extract(value, '$.open'), json_extract(value, '$.high'), json_extract(value, '$.low'), " +
+              "json_extract(value, '$.close'), json_extract(value, '$.volume') FROM json_each(?)",
+            ).bind(code, JSON.stringify(rows)).run();
+          }
+          await db.prepare("INSERT OR REPLACE INTO stock_hourly_state (code, through, fetched_at) VALUES (?, ?, ?)")
+            .bind(code, range.to, new Date(nowMs).toISOString()).run();
+        } catch {
+          console.warn("60 分 K 歷史快取寫入失敗，15 分鐘後重試");
+          if (recent.size >= 32) recent.delete(recent.keys().next().value);
+          recent.set(key, { rows, retryAt: nowMs + WRITE_RETRY_MS });
+          fallback = rows;
+        }
       }
-      await db.prepare("INSERT OR REPLACE INTO stock_hourly_state (code, through, fetched_at) VALUES (?, ?, ?)")
-        .bind(code, range.to, new Date(nowMs).toISOString()).run();
-    } catch { /* 富果失敗：不記成補過，回 D1 裡已經有的 */ }
+    }
   }
   const start = fetchRange({ today, months })?.from ?? today;
   const { results } = await db.prepare(
     "SELECT t, open, high, low, close, volume FROM stock_hourly_candles WHERE code = ? AND t >= ? AND t < ? ORDER BY t",
   ).bind(code, start, today).all();
-  return (results || []).map((row) => ({ ...row, label: label(row.t) }));
+  const bars = new Map((results || []).map(row => [row.t, row]));
+  for (const row of fallback) {
+    if (row.t >= start && row.t < today) bars.set(row.t, row);
+  }
+  return [...bars.values()].sort((a, b) => a.t.localeCompare(b.t)).map(row => ({ ...row, label: label(row.t) }));
 }
 
 // 歷史接上今天的即時 60 分（即時服務由 1 分 K 合成，標籤只有時間，這裡補上日期）；歷史已經有的那天不重複。

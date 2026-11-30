@@ -59,7 +59,13 @@
       area.setAttribute('points', `${points} ${last},${box.height} ${first},${box.height}`);
       area.setAttribute('fill', `url(#${id})`);
       svg.prepend(defs, area);
-      try { svg.style.setProperty('--fx-len', `${Math.ceil(line.getTotalLength())}px`); } catch (_) { /* 還沒排版：用樣式裡的後備長度 */ }
+      // These sparklines are polylines in SVG coordinates. Their length needs no layout read.
+      const coords = points.trim().split(/[\s,]+/).map(Number);
+      let length = 0;
+      for (let i = 2; i + 1 < coords.length; i += 2) {
+        length += Math.hypot(coords[i] - coords[i - 2], coords[i + 1] - coords[i - 1]);
+      }
+      if (Number.isFinite(length)) svg.style.setProperty('--fx-len', Math.ceil(length) + 'px');
       const comet = line.cloneNode(false);
       comet.setAttribute('class', 'fx-comet');
       svg.append(comet);
@@ -291,9 +297,12 @@
     }
     // 隔日三區分布：捲到畫面內才展開（一開始就在畫面內的不播，免得閃一下）
     const bar = document.getElementById('distributionBar');
-    if (bar && 'IntersectionObserver' in window && bar.getBoundingClientRect().top >= window.innerHeight) {
-      const seen = new IntersectionObserver(entries => {
-        if (!entries.some(entry => entry.isIntersecting)) return;
+    if (bar && 'IntersectionObserver' in window) {
+      let initial = true;
+      const seen = new IntersectionObserver(([entry]) => {
+        if (initial && entry.boundingClientRect.top < window.innerHeight) { seen.disconnect(); return; }
+        initial = false;
+        if (!entry.isIntersecting) return;
         seen.disconnect();
         bar.classList.add('fx-in');
       }, { rootMargin: '0px 0px -8% 0px' });

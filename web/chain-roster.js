@@ -62,7 +62,7 @@ function review() {
       ? `<button class="light" data-decide="declined">不採用</button><button class="primary" data-decide="approved">同意${actions[p.kind]}</button>`
       : '<button class="light" data-page="members">查看生效名單</button>';
   return `<div class="split"><aside class="panel"><div class="listhead">季度提名 <span class="meta">／ ${proposals.length} 件</span></div>${list}</aside>
-    <article class="panel" id="detail"><div class="cardhead"><strong>提名明細</strong><span class="state">${statusText(p)}</span></div><div class="detail"><h2>${h(p.name)}</h2><span class="code">${markets[p.market]} · ${h(p.code)}</span>
+    <article class="panel" id="detail" tabindex="-1"><div class="cardhead"><strong>提名明細</strong><span class="state">${statusText(p)}</span></div><div class="detail"><h2>${h(p.name)}</h2><span class="code">${markets[p.market]} · ${h(p.code)}</span>
     <div class="route"><div class="pathrow"><span>調整前</span><strong>${h(p.kind === "remove" ? p.beforeNodes.map(nodeName).join("、") : p.from ? nodeName(p.from) : "未列入名單")}</strong></div><div class="pathrow"><span>提案</span><strong>${h(p.to ? nodeName(p.to) : "移出名單")}</strong></div></div>
     <h3>提名理由</h3><p class="reason">${h(p.reason)}</p><div class="actions">${footer}</div></div></article></div>`;
 }
@@ -107,6 +107,9 @@ function healthPanel(all) {
   return `<section class="panel"><div class="sectionline"><h2>公司行情缺口</h2><span class="meta">連續 ${threshold} 個交易日</span></div>
     ${rows || '<p class="empty">' + empty + "</p>"}<p class="hint">行情截至　${h(dates)}${coverage?.us_incomplete ? "（美股來源尚未補齊）" : ""}<br>各市場分別計算。收到行情後即解除標記。</p></section>`;
 }
+function gapCount(all) {
+  return coverage ? [...all.keys()].filter((id) => gapDays(id).length >= threshold).length : "—";
+}
 function render() {
   const all = members(data.chain);
   const groups = [
@@ -115,7 +118,7 @@ function render() {
     [
       "health",
       "資料缺口",
-      coverage ? [...all.keys()].filter((id) => gapDays(id).length >= threshold).length : "—",
+      gapCount(all),
     ],
   ];
   $("tabs").innerHTML = groups
@@ -177,6 +180,7 @@ async function loadRoster() {
       } finally {
         busy = false;
         select.disabled = false;
+        if (document.activeElement === document.body) heading.querySelector("select")?.focus({ preventScroll: true });
       }
     };
     heading.replaceChildren(select);
@@ -188,8 +192,10 @@ async function loadPage() {
     await loadRoster();
     const map = await fetchJson("/api/chain-map");
     coverage = map.flows?.roster_health;
-    if (tab !== "members" || !query) render();
-    else $("records").innerHTML = memberRows(members(data.chain));
+    const all = members(data.chain);
+    $("tabs").querySelector('[data-page="health"] small').textContent = gapCount(all);
+    if (tab === "members") $("records").innerHTML = memberRows(all);
+    if (tab === "health") $("content").innerHTML = healthPanel(all);
   } catch (error) {
     notify(error.message);
   }
@@ -202,11 +208,15 @@ document.addEventListener("click", async (event) => {
     query = "";
     notify("");
     render();
+    $("tabs").querySelector('[aria-current="page"]').focus({ preventScroll: true });
   } else if (button.dataset.select) {
     selected = button.dataset.select;
     notify("");
     render();
-    if (matchMedia("(max-width:680px)").matches) $("detail").scrollIntoView({ block: "start" });
+    if (matchMedia("(max-width:680px)").matches) {
+      $("detail").focus({ preventScroll: true });
+      $("detail").scrollIntoView({ block: "start" });
+    }
     else document.querySelector('[data-select="' + CSS.escape(selected) + '"]').focus();
   } else if (button.dataset.decide) {
     const p = proposals.find((item) => item.id === selected);
@@ -237,6 +247,7 @@ document.addEventListener("click", async (event) => {
       message += " 請重新整理以確認最新狀態。";
     } finally {
       busy = false;
+      if (document.activeElement === document.body) $("detail")?.focus({ preventScroll: true });
       notify(message);
     }
   }

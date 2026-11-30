@@ -284,6 +284,9 @@ class MergeRuleTest(unittest.TestCase):
         self.assertEqual(p["partial"]["through"]["tw"], "2026-11-30", "台股整月已有：涵蓋到月底")
         self.assertEqual(summary["status"], "catching_up")
         self.assertEqual(cm.exit_code(summary), 0)
+        failed_backup = {**summary, "r2_current_error": True}
+        self.assertEqual(cm.exit_code(failed_backup), 1)
+        self.assertIn("R2 備援寫入失敗", cm.plain_message(failed_backup))
 
 
 def r_us(usd):

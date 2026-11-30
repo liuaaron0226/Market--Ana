@@ -21,6 +21,7 @@ prices = {"2330": {"price": 600.0, "as_of": "2026-11-09", "source": "驗收盤�
 
 with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp:
     server = live_server.MarketHTTPServer(("127.0.0.1", 0), live_server.Handler)
+    server.strategies_enabled = True  # This fixture exercises the opt-in level panel.
     server.portfolio_db = Path(temp) / "portfolio.sqlite"
     server.portfolio_resolver = lambda code: securities.get(code)
     server.portfolio_prices = lambda codes: {code: prices[code] for code in codes if code in prices}

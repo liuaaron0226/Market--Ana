@@ -829,7 +829,7 @@
       if (section.titled) nodes.push(groupHeading(section));
       section.rows.forEach(entry => nodes.push(listRow(entry, order++, listModel.summary.complete, section.titled)));
     });
-    if (!nodes.length) nodes.push(element('li', 'hv-empty pf-none', EMPTY_WORDS[listModel.rows.length ? listFilter : 'all']));
+    if (!nodes.length) nodes.push(element('li', 'hv-empty pf-none', EMPTY_WORDS[listFilter]));
     host.replaceChildren(...nodes);
     const again = rowOf(openCode);
     if (again) setRowOpen(again, true, true);

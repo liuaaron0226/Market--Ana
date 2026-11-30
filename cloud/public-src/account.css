@@ -231,3 +231,8 @@ button.warn:hover:not(:disabled) { background: var(--key); }
 @media (prefers-reduced-motion: reduce) {
   :is(button, .btn) { transition: none; }
 }
+
+@media (max-width: 680px) {
+  button, .btn, .tabs button { min-height: 44px; }
+  .note a { display: inline-flex; align-items: center; min-height: 44px; }
+}

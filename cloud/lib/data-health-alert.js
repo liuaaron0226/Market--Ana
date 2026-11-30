@@ -12,7 +12,6 @@ import { PROBLEM_STATES, dataHealth, shortTaipei, taipeiDay } from "./data-healt
 
 export const DAILY_PUSH_CAP = 4;
 const URL_PATH = "/minimal.html#data-health";   // 首頁帶這個錨點會打開設定的「資料更新」那一籤
-const missingTable = (error) => /no such table/i.test(String(error?.message));
 
 const shortAt = (value) => {
   if (/^\d{4}-\d{2}-\d{2}$/.test(String(value || ""))) return String(value).slice(5);
@@ -96,11 +95,7 @@ export async function runDataHealthAlert(env, { now = Date.now, pushFetch = fetc
 
   const readRows = async () => new Map((await db.prepare(
     "SELECT key, state, since, start_sent_at, closed_at, end_sent_at FROM data_health_alerts").all()).results.map((row) => [row.key, row]));
-  let rows;
-  try { rows = await readRows(); } catch (error) {
-    if (missingTable(error)) return { skipped: "no_table", problems: problems.length };   // 0040 還沒套
-    throw error;
-  }
+  let rows = await readRows();
 
   // 最優先：資料庫還寫得進去嗎（免費方案每天 10 萬列寫入，用完時讀照常、寫全部失敗）。每一輪寫一列試試看；
   // 寫不進去就不碰下面的認領（一定也會失敗），改用不寫資料庫的方式通知一次，然後丟出錯誤讓排程標成失敗。
@@ -186,4 +181,33 @@ export async function runDataHealthAlert(env, { now = Date.now, pushFetch = fetc
   result.notified = await deliver("start", starts, "start_sent_at", "closed_at IS NULL");
   result.recovered = await deliver("end", recoveries, "end_sent_at", "closed_at IS NOT NULL AND start_sent_at IS NOT NULL");
   return result;
+}
+
+// Report a thrown cron invocation using the owner's existing notification preference and devices.
+// Claim the slot atomically so overlapping failures share one notice per Taipei day.
+export async function notifySchedulerFailure(env, nowMs, { pushFetch = fetch } = {}) {
+  if (!dataHealthVisible(env, true) || !env.DB || !env.OWNER_EMAIL || !pushConfigured(env)) return;
+  const db = env.DB, at = new Date(nowMs).toISOString(), today = startOfTaipeiDayIso(nowMs);
+  const { results: devices } = await db.prepare(
+    "SELECT endpoint, p256dh, auth FROM push_subscriptions WHERE email = ?"
+  ).bind(env.OWNER_EMAIL.toLowerCase()).all();
+  if (!devices.length) return;
+  const claimed = await db.prepare(
+    "INSERT INTO data_health_alerts (key,state,opened_at,closed_at,start_sent_at) " +
+    "SELECT '_scheduler', 'degraded', ?1, ?1, ?1 WHERE " +
+    "(SELECT COUNT(DISTINCT sent) FROM (SELECT start_sent_at AS sent FROM data_health_alerts " +
+    "UNION ALL SELECT end_sent_at FROM data_health_alerts) WHERE sent >= ?2) < ?3 " +
+    "ON CONFLICT(key) DO UPDATE SET opened_at=?1,closed_at=?1,start_sent_at=?1 " +
+    "WHERE data_health_alerts.start_sent_at IS NULL OR data_health_alerts.start_sent_at < ?2 RETURNING key"
+  ).bind(at, today, DAILY_PUSH_CAP).first();
+  if (!claimed) return;
+  const payload = { title: "網站排程執行失敗", body: "請查看 Cloudflare 排程器本次執行紀錄與設定頁的資料更新狀態。", url: URL_PATH, tag: "site-scheduler" };
+  let delivered = false;
+  const vapidCache = new Map();
+  for (const device of devices) {
+    const result = await sendPush({ endpoint: device.endpoint, keys: { p256dh: device.p256dh, auth: device.auth } },
+      payload, env, { fetchImpl: pushFetch, now: () => nowMs, vapidCache }).catch(() => ({ ok: false }));
+    if (result.ok) delivered = true;
+  }
+  if (!delivered) await db.prepare("UPDATE data_health_alerts SET start_sent_at=NULL WHERE key='_scheduler' AND start_sent_at=?").bind(at).run();
 }

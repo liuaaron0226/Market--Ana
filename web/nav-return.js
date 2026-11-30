@@ -279,8 +279,7 @@
   }
   const pageHeight = () => Math.max(doc.documentElement.scrollHeight || 0, (doc.body && doc.body.scrollHeight) || 0);
   // 整頁捲到存下的位置；浮層開著（body 釘住）時改釘住的位置
-  function place(snap) {
-    const y = Math.min(scrollTarget(snap, id => doc.getElementById(id)), Math.max(0, pageHeight() - global.innerHeight));
+  function place(y) {
     if (global.ScrollLock && global.ScrollLock.pageTo) global.ScrollLock.pageTo(y);
     else global.scrollTo({ left: 0, top: y, behavior: 'instant' });
   }
@@ -295,13 +294,21 @@
     await sleep(0);   // 各段先動手（分類、面板先打開），再開始捲
     const begin = Date.now();
     const busy = () => round.running > 0 || (round.waiting.size > 0 && !cancelled && Date.now() - begin < WAIT_MS);
-    let height = -1, still = Date.now();
+    let lastTarget = -1, lastHeight = -1, still = Date.now();
     while (Date.now() - begin < WAIT_MS * 2) {
       if (scroll && !cancelled) {
-        const now = pageHeight();
-        if (now !== height) { height = now; still = Date.now(); place(snap); }
+        // Sections above the saved anchor may reflow while the overall page height stays constant.
+        const height = pageHeight();
+        const y = Math.min(scrollTarget(snap, id => doc.getElementById(id)), Math.max(0, height - global.innerHeight));
+        if (y !== lastTarget || height !== lastHeight) {
+          lastTarget = y;
+          lastHeight = height;
+          still = Date.now();
+          place(y);
+        }
       }
-      if (!busy() && (cancelled || !scroll || Date.now() - still >= 300)) break;
+      const resourcesReady = doc.readyState === 'complete' && doc.fonts?.status !== 'loading';
+      if (!busy() && (cancelled || !scroll || (resourcesReady && Date.now() - still >= 300))) break;
       await sleep(50);
     }
     if (active === round) active = null;

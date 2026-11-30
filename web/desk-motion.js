@@ -29,15 +29,17 @@
   // 把框放到 key 上；key 是空的＝沒有選中的，框淡掉。animate＝滑過去，否則直接到位。
   // 框是那一排的 ::before，這裡只寫四個位置變數與兩個標記在那一排自己身上，不往裡面塞元素。
   function place(group, key, animate) {
-    if (!key || !key.offsetWidth) { if (group.dataset.upgOn !== '0') group.dataset.upgOn = '0'; spot.delete(group); return; }
-    const now = `${key.offsetLeft},${key.offsetTop},${key.offsetWidth},${key.offsetHeight}`;
+    const width = key?.offsetWidth;
+    if (!width) { if (group.dataset.upgOn !== '0') group.dataset.upgOn = '0'; spot.delete(group); return; }
+    const left = key.offsetLeft, top = key.offsetTop, height = key.offsetHeight;
+    const now = `${left},${top},${width},${height}`;
     if (spot.get(group) === now && group.dataset.upgOn === '1') return;
     const jump = !animate || group.dataset.upgOn !== '1';
     if (jump) group.dataset.upgStill = '';
-    group.style.setProperty('--upg-tx', `${key.offsetLeft}px`);
-    group.style.setProperty('--upg-ty', `${key.offsetTop}px`);
-    group.style.setProperty('--upg-tw', `${key.offsetWidth}px`);
-    group.style.setProperty('--upg-th', `${key.offsetHeight}px`);
+    group.style.setProperty('--upg-tx', `${left}px`);
+    group.style.setProperty('--upg-ty', `${top}px`);
+    group.style.setProperty('--upg-tw', `${width}px`);
+    group.style.setProperty('--upg-th', `${height}px`);
     if (jump) { void group.offsetWidth; delete group.dataset.upgStill; }
     group.dataset.upgOn = '1';
     spot.set(group, now);
