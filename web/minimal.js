@@ -171,8 +171,8 @@
     // 行情已經走到線適用的那一天之後（每日更新沒跑成，見 setMarketHeader 裡的 linesOutdated）。
     linesMissing = !(Number.isFinite(UPPER) && Number.isFinite(LOWER)) || (!linesDaily && scenarioExpired);
     plainSource = OV && OV.plain || null;
-    plainStale = Boolean(plainSource && plainSource.data_dates && A.meta.cutoff_date
-      && String(plainSource.data_dates.price_and_foreign || '') < A.meta.cutoff_date);
+    plainStale = Boolean(plainSource?.stale || (plainSource && plainSource.data_dates && A.meta.cutoff_date
+      && String(plainSource.data_dates.price_and_foreign || '') < A.meta.cutoff_date));
   }
   updateAnalysisValues();
   let linesOutdated = false;
@@ -899,34 +899,43 @@
     const pts = clean.map((v, i) => `${i / (clean.length - 1) * W},${y(v)}`).join(' ');
     return `<svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="${tone}" stroke-width="2"/><circle cx="${W}" cy="${y(clean.at(-1))}" r="3" fill="${tone}"/></svg>`;
   }
+  function chipPlainCurrent(key, day) {
+    const source = { trust: 'foreign', short: 'margin', volume: 'price_and_foreign' }[key] || key;
+    const plainDay = PL?.data_dates?.[source] || PL?.data_dates?.price_and_foreign;
+    return Boolean(plainDay && day && plainDay >= day);
+  }
   function chipCards() {
     if (!CH) return [];
-    const F = CH.foreign, U = CH.futures, M = CH.margin, last = a => a[a.length - 1], ago = (a, n) => a[Math.max(0, a.length - 1 - n)];
+    const F = CH.foreign || [], U = CH.futures || [], M = CH.margin || [], last = a => a[a.length - 1] || {}, ago = (a, n) => a[Math.max(0, a.length - 1 - n)] || {};
     let streak = 0; for (let i = F.length - 1; i >= 0 && F[i].net_billion < 0; i -= 1) streak += 1;
     const f20 = F.slice(-20).reduce((s, r) => s + r.net_billion, 0);
     const t5 = F.slice(-5).reduce((s, r) => s + r.trust_billion, 0);
     const fut = last(U).net_contracts, futWeek = ago(U, 5).net_contracts, futToday = U.length > 1 ? `今天${shortChange(ago(U, 1).net_contracts, fut)}，` : '';
     const futDays = NOW ? NOW.futures_short_growing_days : 0;
     const futStreak = futDays > 0 ? `，連 ${fmt(futDays, 0)} 天${futDays >= NOW.futures_days_available ? '以上' : ''}增加` : fut < futWeek ? '，還在加' : '';
-    const mLast = last(M), mPeak = M.reduce((a, b) => (b.margin_balance_billion > a.margin_balance_billion ? b : a));
+    const mLast = last(M), mPeak = M.reduce((a, b) => (b.margin_balance_billion > a.margin_balance_billion ? b : a), mLast);
     const sNow = mLast.short_units, s20 = ago(M, 20).short_units;
     const amounts = A.daily.slice(-20).map(r => r.amount / 1e8), amtRatio = amounts.at(-1) / (amounts.reduce((s, v) => s + v, 0) / amounts.length);
-    const pick = key => (PL && PL.points.find(p => p.key === key)) || { lines: [] };
+    const dates = { foreign: last(F).date, trust: last(F).date, futures: last(U).date, margin: mLast.date, short: mLast.date, volume: A.daily.at(-1).date };
+    const pick = (key, day = dates[key], point = key) => (chipPlainCurrent(key, day) && PL.points.find(p => p.key === point)) || { lines: [] };
     const md = d => d ? `${d.slice(5, 7)}/${d.slice(8, 10)}` : '';
     return [
-      { key: 'foreign', name: '外資現貨', value: `${last(F).net_billion < 0 ? '賣' : '買'} ${fmt(Math.abs(last(F).net_billion), 0)} 億`, tone: last(F).net_billion < 0 ? 'down' : 'up', read: last(F).net_billion < 0 ? `連 ${streak} 天賣，一個月 ${fmt(Math.abs(f20) / 10000, 1)} 兆` : '今天轉為買超', chart: spark(F.slice(-20).map(r => r.net_billion), '', true), date: last(F).date, plain: pick('foreign') },
-      { key: 'futures', name: '外資期貨空單', value: `${fmt(Math.abs(fut), 0)} 口`, tone: fut < futWeek ? 'down' : 'up', read: `${futToday}比一週前${fut < futWeek ? '多' : '少'} ${fmt(Math.abs(fut - futWeek), 0)} 口${futStreak}`, chart: spark(U.slice(-20).map(r => -r.net_contracts), 'var(--down)'), date: last(U).date, plain: pick('foreign') },
+      { key: 'foreign', name: '外資現貨', value: `${last(F).net_billion < 0 ? '賣' : '買'} ${fmt(Math.abs(last(F).net_billion), 0)} 億`, tone: last(F).net_billion < 0 ? 'down' : 'up', read: last(F).net_billion < 0 ? `連 ${streak} 天賣，一個月 ${fmt(Math.abs(f20) / 10000, 1)} 兆` : '今天轉為買超', chart: spark(F.slice(-20).map(r => r.net_billion), '', true), date: last(F).date, plain: pick('foreign', last(F).date) },
+      { key: 'futures', name: '外資期貨空單', value: `${fmt(Math.abs(fut), 0)} 口`, tone: fut < futWeek ? 'down' : 'up', read: `${futToday}比一週前${fut < futWeek ? '多' : '少'} ${fmt(Math.abs(fut - futWeek), 0)} 口${futStreak}`, chart: spark(U.slice(-20).map(r => -r.net_contracts), 'var(--down)'), date: last(U).date, plain: pick('futures', last(U).date, 'foreign') },
       { key: 'margin', name: '融資餘額', value: `${fmt(mLast.margin_balance_billion, 0)} 億`, tone: 'mid', read: `比 ${md(mPeak.date)} 高點少 ${fmt(mPeak.margin_balance_billion - mLast.margin_balance_billion, 0)} 億`, chart: spark(M.slice(-20).map(r => r.margin_balance_billion), 'var(--gold)'), date: mLast.date, plain: pick('margin') },
       { key: 'short', name: '融券餘額', value: `${fmt(sNow / 10000, 1)} 萬張`, tone: sNow > s20 ? 'down' : 'up', read: `比 20 天前${sNow > s20 ? '多' : '少'} ${fmt(Math.abs(sNow / s20 - 1) * 100, 0)}%`, chart: spark(M.slice(-20).map(r => r.short_units), 'var(--accent)'), date: mLast.date, plain: pick('short') },
       { key: 'trust', name: '投信近一週', value: `${t5 >= 0 ? '買' : '賣'} ${fmt(Math.abs(t5), 0)} 億`, tone: t5 >= 0 ? 'up' : 'down', read: `最新一天${last(F).trust_billion < 0 ? '賣' : '買'} ${fmt(Math.abs(last(F).trust_billion), 0)} 億`, chart: spark(F.slice(-20).map(r => r.trust_billion), '', true), date: last(F).date, plain: pick('trust') },
       { key: 'volume', name: '成交金額', value: `${fmt(amounts.at(-1), 0)} 億`, tone: 'mid', read: `平常的 ${fmt(amtRatio, 1)} 倍`, chart: spark(amounts, 'var(--accent)'), date: A.daily.at(-1).date, plain: pick('volume') },
-    ];
+    ].map(card => {
+      const rows = { foreign: F, trust: F, futures: U, margin: M, short: M, volume: A.daily }[card.key];
+      return rows.length ? card : { ...card, value: '尚無資料', read: '來源就緒後會自動更新', tone: 'mid', chart: '', date: '', plain: { lines: [] }, available: false };
+    });
   }
   function renderChips(refresh = false) {
     const grid = $('chipGrid');
     if (!grid) return;
     const cards = chipCards();
-    grid.innerHTML = cards.map(card => `<button type="button" class="chip-card tone-${card.tone}" data-chip="${card.key}"><span class="chip-name">${esc(card.name)}<i aria-hidden="true">›</i></span><strong class="chip-value num">${esc(card.value)}</strong><span class="chip-read">${esc(card.read)}</span>${card.chart}<span class="chip-date num">資料 ${esc(card.date.slice(5).replace('-', '/'))}</span></button>`).join('');
+    grid.innerHTML = cards.map(card => `<button type="button" class="chip-card tone-${card.tone}" data-chip="${card.key}"${card.available === false ? ' disabled' : ''}><span class="chip-name">${esc(card.name)}<i aria-hidden="true">›</i></span><strong class="chip-value num">${esc(card.value)}</strong><span class="chip-read">${esc(card.read)}</span>${card.chart}<span class="chip-date num">${card.date ? `資料 ${esc(card.date.slice(5).replace('-', '/'))}` : '等待來源更新'}</span></button>`).join('');
     grid.querySelectorAll('[data-chip]').forEach(button => button.addEventListener('click', () => openPanel('chip', { key: button.dataset.chip }, button)));
     const showPlain = () => {
       if (!PL) return;
@@ -963,6 +972,7 @@
   }
   let DT = OV.detailIndex || null;
   let detailDays = new Set(DT ? DT.days : []);
+  const hasChipDetail = (key, day) => Array.isArray(DT?.by_kind?.[key]) ? DT.by_kind[key].includes(day) : detailDays.has(day);
   function chipSeries(key) {
     if (!CH) return [];
     if (key === 'foreign') return CH.foreign.slice(-20).map(r => ({ date: r.date, value: r.net_billion, label: `${r.net_billion < 0 ? '賣' : '買'} ${fmt(Math.abs(r.net_billion), 0)} 億` }));
@@ -1008,7 +1018,7 @@
     const bars = rows.map((r, i) => {
       const top = Math.min(y(r.value), zero), h = Math.max(2, Math.abs(zero - y(r.value)));
       const tone = signedAxis ? (r.value >= 0 ? 'var(--up)' : 'var(--down)') : key === 'margin' ? 'var(--gold)' : key === 'futures' ? 'var(--down)' : 'var(--accent)';
-      const has = detailDays.has(r.date);
+      const has = hasChipDetail(key, r.date);
       const on = r.date === selected;
       // 選到的那一天，日期與數字寫在圖的最上面、對著那一根；靠邊的幾根改成靠左或靠右對齊，字才不會被切掉。
       // 數字用那根長條的顏色、日期是墨色（本人 11-19「你數字可以在明顯一點顏色方面」）
@@ -1042,8 +1052,8 @@
   // 名單現在是哪一天：在圖上點過就是點的那一天，還沒點就是這一項的最新一天
   function chipDay(key) {
     if (panelState.payload && panelState.payload.day) return panelState.payload.day;
-    const rows = chipSeries(key), today = nowDay(key);
-    return today && rows.some(row => row.date === today) ? today : rows.length ? rows[rows.length - 1].date : '';
+    const rows = chipSeries(key);
+    return rows.length ? rows[rows.length - 1].date : '';
   }
   const signedLots = v => `${v >= 0 ? '+' : '−'}${fmt(Math.abs(v), 0)} 張`;
   const signedBillion = v => (v == null ? '—' : `${v >= 0 ? '+' : '−'}${fmt(Math.abs(v), 1)} 億`);
@@ -1086,8 +1096,8 @@
     const target = () => els.panelBody.querySelector('#chipList'), title = els.panelBody.querySelector('#chipListTitle');
     if (!list || !title || !target()) return;
     // 日期只在看的不是最新那一天（在圖上點了別天）時才寫（本人 2026-11-20：重複的小字不要）
-    const series = chipSeries(key), today = nowDay(key);
-    const usual = today && series.some(row => row.date === today) ? today : series.length ? series[series.length - 1].date : '';
+    const series = chipSeries(key);
+    const usual = series.length ? series[series.length - 1].date : '';
     const name = shown => `${esc(shown)}${day && day !== usual ? ` <small class="num">${esc(shortDay(day))}</small>` : ''}`;
     title.innerHTML = name(list[0]);
     const fill = html => {
@@ -1109,8 +1119,8 @@
     };
     if (day && day === nowDay(key)) { fill(listTable(NOW[list[1]], latestColumns(key, list[2]))); return; }
     // 那一天的明細還沒抓到（不在已有的日子裡，或取回來是空的）和官方那天真的沒資料要分開寫（換皮前就是這樣分；D 包核銷補回）
-    const notFetched = `<p class="chip-date">這一天的個股明細還沒抓到（目前有 ${DT ? DT.days.length : 0} 天）。</p>`;
-    if (!detailDays.has(day)) { fill(notFetched); return; }
+    const notFetched = `<p class="chip-date">${esc(shortDay(day))} 個股明細尚未取得，資料就緒後會自動更新。</p>`;
+    if (!hasChipDetail(key, day)) { fill(notFetched); return; }
     // 取資料的期間原本的名單先留著（變淡），不換成一行「載入中」：不然面板會先變矮再變高，往下捲過的話畫面會跳一下（本人 11-15 回報的抖動）
     if (target().firstElementChild) {
       target().classList.add('is-loading');
@@ -1142,8 +1152,9 @@
     if (!card) return '';
     // 舊版資料（沒有影響／準備）才有「要擔心」；新版改成下面那一塊，跟外資有關的條件放在外資的兩張卡
     const aboutForeign = list => (Array.isArray(list) ? list : []).filter(text => (key === 'futures' || key === 'foreign') && String(text).includes('外資'));
-    const watch = PL ? aboutForeign(PL.worry) : [];
-    const points = PL ? impactPoints({ effect: card.plain.effect, conditions: aboutForeign(PL.conditions), prepare: card.plain.prepare }) : '';
+    const plainCurrent = chipPlainCurrent(key, card.date);
+    const watch = plainCurrent ? aboutForeign(PL.worry) : [];
+    const points = plainCurrent ? impactPoints({ effect: card.plain.effect, conditions: aboutForeign(PL.conditions), prepare: card.plain.prepare }) : '';
     const lines = card.plain.lines, sides = SIDE_LABELS[key];
     return `<div class="chip-top${card.tone === 'mid' ? '' : ` tone-${card.tone}`}"><strong class="chip-value num">${esc(card.value)}</strong><span>${esc(card.read)}</span></div>
       <div class="chip-big">${clickableBars(key, chipDay(key))}</div>

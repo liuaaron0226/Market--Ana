@@ -5,6 +5,7 @@
 // 任何設定缺漏或資料庫錯誤一律拒絕。
 import { verifyAccessJwt } from "./jwt.js";
 import { detailFor } from "./market-data.js";
+import { loadChipsSnapshot, mergeChipsPack } from "./chips-live.js";
 import { handleUserPortfolio, UserPortfolioError } from "./user-portfolio.js";
 import { withoutMissingTables } from "./optional-tables.js";
 import { handleUserDrawings } from "./user-drawings.js";
@@ -955,7 +956,7 @@ function marketOverviewForRelease(overview, policy) {
 
 async function handleMarketApi(request, env, path, email, deps, options = {}) {
   if (request.method !== "GET") throw new HttpError(405, "方法不允許");
-  const pack = deps.marketPack;
+  let pack = deps.marketPack;
   if (!pack) throw new HttpError(503, "資料尚未就緒");
   const isOverview = path === "/api/market/overview";
   const isDetail = path === "/api/market/detail";
@@ -968,16 +969,17 @@ async function handleMarketApi(request, env, path, email, deps, options = {}) {
     if (e instanceof RateLimited) return json(429, { error: "查詢太頻繁，請稍後再試" }, { "retry-after": String(e.retryAfter) });
     throw new HttpError(503, "暫時無法處理，請稍後再試");
   }
+  pack = await mergeChipsPack(pack, await loadChipsSnapshot(env.STATE));
   const headers = { "cache-control": "private, no-store", "x-data-version": pack.version };
   if (isOverview) return json(200, marketOverviewForRelease(pack.overview, policyForViewer(releasePolicy(env), options.isOwner, env)), headers);
   const q = new URL(request.url).searchParams;
   const kind = q.get("kind") || "";
   const date = q.get("date") || "";
   const v = q.get("v");
-  if (v && v !== pack.version) return json(409, { error: "資料已更新，請重新整理頁面" }, headers);
+  if (v && v !== pack.version) return json(409, { error: "資料已更新，請重新整理頁面", version: pack.version }, headers);
   if (!DATE_RE.test(date)) throw new HttpError(400, "日期格式錯誤");
   const tables = detailFor(pack, kind, date);
-  if (!tables) throw new HttpError(404, "沒有這一天或這張卡的明細");
+  if (!tables || !Object.keys(tables).length) throw new HttpError(404, "沒有這一天或這張卡的明細");
   return json(200, { version: pack.version, kind, date, tables }, headers);
 }
 

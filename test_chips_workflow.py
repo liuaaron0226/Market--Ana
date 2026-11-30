@@ -1,0 +1,36 @@
+import unittest
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parent
+
+
+class ChipsWorkflowTest(unittest.TestCase):
+    def test_thin_job_has_automatic_retry_and_no_market_republish_side_effects(self):
+        source = (ROOT / '.github/workflows/chips-update.yml').read_text(encoding='utf-8')
+        workflow = yaml.load(source, Loader=yaml.BaseLoader)
+        events = workflow['on']
+        self.assertIn('workflow_dispatch', events)
+        self.assertIn({'cron': '*/10 7-13 * * 1-5'}, events['schedule'])
+        self.assertIn({'cron': '50 22 * * 0-5'}, events['schedule'])
+        self.assertEqual(workflow['permissions'], {'contents': 'read'})
+        self.assertEqual(workflow['concurrency'], {'group': 'chips-state-write', 'cancel-in-progress': 'false'})
+        self.assertEqual(events['workflow_dispatch']['inputs']['dry_run']['default'], 'true')
+        steps = workflow['jobs']['update']['steps']
+        run = '\n'.join(step.get('run', '') for step in steps)
+        self.assertIn('chips_update.py', run)
+        self.assertIn('--dry-run', run)
+        self.assertIn('"$DAY_INPUT"', run)
+        for forbidden in ['daily_update.py', 'state_sync.py upload', 'wrangler', 'agy', 'd1_import', '--republish']:
+            self.assertNotIn(forbidden, run)
+        self.assertTrue(any(step.get('if') == 'always()' and step.get('uses', '').startswith('actions/upload-artifact@') for step in steps))
+
+    def test_new_public_regressions_are_registered_in_cloud_ci(self):
+        modules = {line.strip() for line in (ROOT / '.github/ci/python-tests.txt').read_text(encoding='utf-8').splitlines() if line.strip() and not line.startswith('#')}
+        self.assertIn('test_chips_update', modules)
+        self.assertIn('test_chips_workflow', modules)
+
+
+if __name__ == '__main__':
+    unittest.main()

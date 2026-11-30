@@ -296,6 +296,79 @@ def main():
                 page.clock.fast_forward(300_001)
                 page.wait_for_timeout(300)
                 check('有效線換缺線後控制與分布同步隱藏', page.evaluate(line_state) == {'hidden': [True, True, True], 'disabled': 'true'})
+                published['version'] = 'refresh-aggregate-before-details'
+                aggregate_day = '2026-11-27'
+                aggregate = copy.deepcopy(published['chips']['foreign'][-1])
+                aggregate.update(date=aggregate_day, net_billion=-333, trust_billion=55)
+                published['chips']['foreign'].append(aggregate)
+                published['plain'] = {'one_line': '舊盤後解讀', 'points': [{'key': 'foreign', 'title': '外資：舊解讀', 'lines': ['不應配上新合計的舊籌碼解讀']}],
+                                      'data_dates': {'price_and_foreign': next_day, 'foreign': next_day, 'futures': next_day, 'margin': next_day}}
+                page.clock.fast_forward(300_001)
+                page.wait_for_timeout(300)
+                page.locator('#homeCats [data-cat="chips"]').click()
+                page.locator('[data-chip="foreign"]').click()
+                check('合計先到時卡片即顯示新日數字', '333' in page.locator('[data-chip="foreign"] .chip-value').inner_text()
+                      and '11/27' in page.locator('[data-chip="foreign"] .chip-date').inner_text())
+                check('名單未到時明細預設選最新合計日', page.locator('.bar-hit.is-on').get_attribute('data-day') == aggregate_day)
+                check('新日名單等待提示不冒用昨日名單', '11/27' in page.locator('#chipList').inner_text()
+                      and '自動更新' in page.locator('#chipList').inner_text() and not page.locator('#chipList table').count())
+                check('新合計不配舊籌碼白話', '不應配上新合計的舊籌碼解讀' not in page.locator('#panelBody').inner_text())
+                check('籌碼先到不偽造新市場日K', page.evaluate('MinimalApp.chart.candles.at(-1).t') == next_day)
+                published['version'] = 'refresh-details-after-aggregate'
+                published['detailIndex']['days'].append(aggregate_day)
+                published['current']['dates'].update(foreign=aggregate_day, trust=aggregate_day)
+                published['current']['foreign_buy'] = [{'code': '2330', 'name': '今日補到名單', 'value': 33, 'streak': 2}]
+                page.clock.fast_forward(300_001)
+                page.wait_for_timeout(300)
+                check('同日名單晚到原面板自動補齊', '今日補到名單' in page.locator('#chipList').inner_text()
+                      and page.locator('.bar-hit.is-on').get_attribute('data-day') == aggregate_day)
+                published['version'] = 'refresh-same-day-plain-stale'
+                published['chips']['foreign'][-1]['net_billion'] = -334
+                published['plain']['data_dates'].update(price_and_foreign=aggregate_day, foreign=aggregate_day)
+                published['plain']['stale'] = True
+                page.clock.fast_forward(300_001)
+                page.wait_for_timeout(300)
+                check('同日修訂也不使用API已標失效的舊解讀', '不應配上新合計的舊籌碼解讀' not in page.locator('#panelBody').inner_text())
+                published['version'] = 'refresh-futures-independent'
+                futures = copy.deepcopy(published['chips']['futures'][-1])
+                futures.update(date=aggregate_day, net_contracts=-64321)
+                published['chips']['futures'].append(futures)
+                page.clock.fast_forward(300_001)
+                page.wait_for_timeout(300)
+                check('期貨獨立更新不回退已發布法人合計', '64,321' in page.locator('[data-chip="futures"] .chip-value').inner_text()
+                      and '334' in page.locator('[data-chip="foreign"] .chip-value').inner_text())
+                published['version'] = 'refresh-kind-specific-wait'
+                other_ready_day = '2026-11-30'
+                aggregate = copy.deepcopy(published['chips']['foreign'][-1])
+                aggregate.update(date=other_ready_day, net_billion=-444)
+                published['chips']['foreign'].append(aggregate)
+                published['detailIndex']['days'].append(other_ready_day)
+                published['detailIndex']['by_kind'] = {'foreign': [day for day in published['detailIndex']['days'] if day != other_ready_day]}
+                detail_calls = sum(path.startswith('/api/market/detail') for path in calls)
+                page.clock.fast_forward(300_001)
+                page.wait_for_timeout(300)
+                check('其他卡明細已到不誤取尚未就緒的法人名單', sum(path.startswith('/api/market/detail') for path in calls) == detail_calls
+                      and '11/30' in page.locator('#chipList').inner_text() and '自動更新' in page.locator('#chipList').inner_text())
+                published['version'] = 'refresh-cold-start-partial'
+                published['chips']['futures'] = []
+                published['chips']['margin'] = []
+                page.reload(wait_until='networkidle')
+                page.wait_for_timeout(300)
+                check('首次只有法人合計仍可渲染成功來源', page.locator('[data-chip="foreign"] .chip-value').count() == 1
+                      and '444' in page.locator('[data-chip="foreign"] .chip-value').text_content())
+                check('首次缺期貨融資只顯示各自等待而非拖垮六卡', page.locator('[data-chip="futures"][disabled]').count() == 1
+                      and page.locator('[data-chip="margin"][disabled]').count() == 1
+                      and '尚無資料' in page.locator('[data-chip="futures"] .chip-value').text_content())
+                published['version'] = 'refresh-cold-start-futures-only'
+                published['chips']['foreign'] = []
+                published['chips']['futures'] = [futures]
+                page.reload(wait_until='networkidle')
+                page.wait_for_timeout(300)
+                check('首次只有期貨仍可渲染成功來源', page.locator('[data-chip="futures"] .chip-value').count() == 1
+                      and '64,321' in page.locator('[data-chip="futures"] .chip-value').text_content())
+                check('首次缺法人不顯示零值或無效數字', page.locator('[data-chip="foreign"][disabled]').count() == 1
+                      and '尚無資料' in page.locator('[data-chip="foreign"] .chip-value').text_content()
+                      and 'NaN' not in page.locator('#chipGrid').text_content())
                 check('全旅程沒有頁面程式錯誤', not errors)
                 print(json.dumps({'overview_calls': calls.count('/api/market/overview'), 'errors': errors}, ensure_ascii=False))
                 page.screenshot(path=str(OUT / f'refresh-chart-{label}.png'))

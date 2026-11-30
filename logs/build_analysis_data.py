@@ -323,6 +323,27 @@ def build_indicators(bars: list[dict[str, Any]], key: str) -> list[dict[str, Any
     return result
 
 
+def parse_institutional(payload: dict[str, Any], iso_date: str) -> dict[str, Any]:
+    """單日 BFI82U；金額單位維持官方元，獨立籌碼發布也使用同一解析。"""
+    require(payload.get("stat") == "OK", f"三大法人 stat 非 OK：{iso_date}")
+    require(payload.get("date") == iso_date.replace("-", ""), f"三大法人來源日期不符：{iso_date}")
+    rows = {row[0]: row for row in payload.get("data", [])}
+    required_names = {"外資及陸資(不含外資自營商)", "投信", "自營商(自行買賣)", "自營商(避險)"}
+    require(required_names.issubset(rows), f"三大法人缺欄位：{iso_date} {required_names - rows.keys()}")
+
+    def amounts(name: str) -> dict[str, int]:
+        row = rows[name]
+        require(len(row) >= 4 and all(str(value).strip() for value in row[1:4]), f"三大法人金額缺值：{iso_date}")
+        return {"buy": integer(row[1]), "sell": integer(row[2]), "net": integer(row[3])}
+
+    foreign = amounts("外資及陸資(不含外資自營商)")
+    trust = amounts("投信")
+    dealer_self = amounts("自營商(自行買賣)")
+    dealer_hedge = amounts("自營商(避險)")
+    dealer = {key: dealer_self[key] + dealer_hedge[key] for key in ("buy", "sell", "net")}
+    return {"date": iso_date, "foreign": foreign, "trust": trust, "dealer": dealer}
+
+
 def load_institutional() -> tuple[list[dict[str, Any]], list[Path]]:
     paths = recent_files("institutional", "bfi82u-*.json", 120)
     require(len(paths) == 120, f"三大法人原件應為120日，實際 {len(paths)}")
@@ -330,26 +351,7 @@ def load_institutional() -> tuple[list[dict[str, Any]], list[Path]]:
     for path in paths:
         iso_date = parse_compact_date_from_name(path)
         payload = load_wrapper(path)["data"]
-        require(payload.get("stat") == "OK", f"三大法人 stat 非 OK：{path}")
-        rows = {row[0]: row for row in payload.get("data", [])}
-        required_names = {
-            "外資及陸資(不含外資自營商)",
-            "投信",
-            "自營商(自行買賣)",
-            "自營商(避險)",
-        }
-        require(required_names.issubset(rows), f"三大法人缺欄位：{iso_date} {required_names - rows.keys()}")
-
-        def amounts(name: str) -> dict[str, int]:
-            row = rows[name]
-            return {"buy": integer(row[1]), "sell": integer(row[2]), "net": integer(row[3])}
-
-        foreign = amounts("外資及陸資(不含外資自營商)")
-        trust = amounts("投信")
-        dealer_self = amounts("自營商(自行買賣)")
-        dealer_hedge = amounts("自營商(避險)")
-        dealer = {key: dealer_self[key] + dealer_hedge[key] for key in ("buy", "sell", "net")}
-        result.append({"date": iso_date, "foreign": foreign, "trust": trust, "dealer": dealer})
+        result.append(parse_institutional(payload, iso_date))
 
     require([row["date"] for row in result] == sorted(row["date"] for row in result), "三大法人日期未遞增")
     require(len({row["date"] for row in result}) == len(result), "三大法人日期重複")

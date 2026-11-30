@@ -9,8 +9,9 @@ const REPO = "liuaaron0226/Market--Ana";
 
 // 自選股關注 F 票（本人 2026-11-16 選「加進 cron-trigger」）：台北 09:00–13:59 每分鐘一次（UTC 1–5 點），
 // 交給 cloud/lib/watch-tick.js 盯關注股的觸發線、觸價就推播；13:30 之後與國定休市由那邊自己判斷不動作。
-// 這一段要讀寫網站的資料庫（DB 綁定）與 Fugle、推播金鑰（機密設定），不碰 GitHub。
-export const WATCH_CRON = "* 1-5 * * MON-FRI";
+// 同一時段擴到 UTC 13 點，避免多佔第六個 Cron：盤中照舊盯價，盤後15:00–21:50每十分鐘只觸發籌碼薄更新。
+// 只有盤中讀寫網站資料庫與 Fugle、推播；盤後不跑盯價或資料庫提醒。
+export const WATCH_CRON = "* 1-13 * * MON-FRI";
 
 // UTC「分 時」→ 要觸發的 workflow 與參數（台北時間＝UTC+8）。
 // Workers 免費方案整個帳號最多 5 個時段，所以 wrangler.toml 把同一分的合成一行（30 3,7,8,10,12,22 與 0 6,10,15），
@@ -49,7 +50,13 @@ export function taipeiDate(ms) {
 export async function dispatch(cron, scheduledTime, env, fetcher = fetch) {
   const [minute, hours] = String(cron).trim().split(/\s+/);
   const hour = hours?.includes(",") ? String(new Date(scheduledTime).getUTCHours()) : hours;
-  const job = JOBS[`${minute} ${hour}`];
+  const at = new Date(scheduledTime);
+  const chipsTick = String(cron).trim() === WATCH_CRON
+    && at.getUTCDay() >= 1 && at.getUTCDay() <= 5
+    && at.getUTCHours() >= 7 && at.getUTCHours() <= 13 && at.getUTCMinutes() % 10 === 0;
+  const job = chipsTick
+    ? { workflow: "chips-update.yml", slot: "*/10 7-13 * * 1-5", inputs: { dry_run: "false" } }
+    : JOBS[`${minute} ${hour}`];
   if (!job) return { skipped: cron };
   // Rollout: deploy the workflow input schema first, then this Worker (old schema rejects new inputs with 422).
   const body = { ref: "main", inputs: { ...job.inputs, date: taipeiDate(scheduledTime),
@@ -77,7 +84,12 @@ export async function dispatch(cron, scheduledTime, env, fetcher = fetch) {
 // 和觸發互不影響——GitHub 回錯、權杖過期時照樣檢查，所以 GitHub 那邊整個停擺也會提醒。每分鐘盯價那一段不跑。
 // 兩邊都跑完才看結果：任何一邊失敗（含資料庫寫不進去）都記成錯誤並丟出去，讓這次排程在 Cloudflare 上標成失敗，不當成功收掉。
 export async function runScheduled(cron, scheduledTime, env, { fetcher = fetch, watchTick = runWatchTick, healthAlert = runDataHealthAlert } = {}) {
-  if (String(cron).trim() === WATCH_CRON) return watchTick(env, { now: () => scheduledTime });
+  // Cron 設定傳播期間可能仍送舊字串，盤中盯價不能因此中斷。
+  if ([WATCH_CRON, "* 1-5 * * MON-FRI"].includes(String(cron).trim())) {
+    const hour = new Date(scheduledTime).getUTCHours();
+    if (hour >= 1 && hour <= 5) return watchTick(env, { now: () => scheduledTime });
+    return dispatch(cron, scheduledTime, env, fetcher);
+  }
   const [sent, health] = await Promise.allSettled([
     dispatch(cron, scheduledTime, env, fetcher),
     healthAlert(env, { now: () => scheduledTime }),

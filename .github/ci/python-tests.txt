@@ -27,6 +27,8 @@ test_chain_map_workflow
 test_chart_projection
 test_chip_detail_pack
 test_chip_streaks
+test_chips_update
+test_chips_workflow
 test_corporate_actions
 test_d1_migrate
 test_eodhd_cache
