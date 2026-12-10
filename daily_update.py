@@ -416,7 +416,7 @@ def _response_as_of(response) -> str | None:
     return None
 
 
-def _official_probes() -> dict[str, Callable]:
+def _official_probes(checked_otc=None) -> dict[str, Callable]:
     """各來源單次請求；只回日期／狀態小紀錄，不寫原件或回傳原本文。"""
     import daily_ingest as di
     import listed_institutional as li
@@ -445,6 +445,8 @@ def _official_probes() -> dict[str, Callable]:
             no_data = empty(response)
             as_of = _response_as_of(response)
             ready = response.status == 200 and not no_data and as_of is not None
+            if checked_otc is not None and url == oh.DAILY_QUOTES_URL and ready and as_of == day:
+                checked_otc[day] = response
             return {"ready": ready, "as_of": as_of, "http_status": response.status,
                     "reason": "http-error" if response.status != 200 else "ready" if ready else
                               "not-published" if no_data else "invalid-payload"}
@@ -1010,11 +1012,13 @@ def _publish_stock_history(ctx: RunContext) -> dict:
     return {"history_rows": rows, "history_skipped": skipped, "history_files": files}
 
 
-def real_steps() -> list[Step]:
+def real_steps(checked_otc=None) -> list[Step]:
     """正式流程的步驟表（U2 起全部接上）。dry-run 時會改動遠端的步驟由 run() 跳過，只記錄。"""
 
     def fetch_incremental(ctx: RunContext) -> dict:
-        report = _ingest_fetch(ctx.data_date)
+        response = checked_otc.pop(ctx.data_date, None) if checked_otc else None
+        report = (_ingest_fetch(ctx.data_date, checked_otc_response=response) if response is not None
+                  else _ingest_fetch(ctx.data_date))
         if report.get("status") != "ok":
             blocking = report.get("blocking") or [name for name, result in report.get("datasets", {}).items()
                                                   if result.get("status") not in ("appended", "already-present")]
@@ -1216,7 +1220,10 @@ def main(argv: list[str] | None = None, *, clock=None) -> int:
                        trigger_slot=args.trigger_slot, legacy_allow_not_ready=args.allow_not_ready)
     observations: list[dict] = []
 
+    checked_otc = {}
+
     def ready_check() -> bool:
+        checked_otc.clear()
         local = local_state_probe(data_date)
         if args.local_ready or local:
             # 保留原本機重跑分支；沒有讀到來源日期就明示缺項，不假填請求日。
@@ -1224,9 +1231,9 @@ def main(argv: list[str] | None = None, *, clock=None) -> int:
                                "ready": local, "status": "ready" if local else "not-ready",
                                "reason": "ready" if local else "not-published", "missing": ["as_of"]}]
             return local
-        return official_ready(data_date, observations=observations, clock=clock)
+        return official_ready(data_date, probes=_official_probes(checked_otc), observations=observations, clock=clock)
 
-    record = run(config, steps=real_steps(), probe=local_state_probe, ready_check=ready_check,
+    record = run(config, steps=real_steps(checked_otc), probe=local_state_probe, ready_check=ready_check,
                  rollback=remote_rollback, clock=clock, readiness_observations=observations)
     summary = {k: record.get(k) for k in ("data_date", "status", "failed_step")}
     if new_version:

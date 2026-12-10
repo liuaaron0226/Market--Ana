@@ -93,6 +93,18 @@ class IndependentChipsTest(unittest.TestCase):
         self.assertTrue(ref["fetched_at_utc"])
         self.assertEqual(ref["url"], "https://official.test/foreign")
 
+    def test_all_current_sources_malformed_is_not_a_successful_run(self):
+        for dry in ([], ['--dry-run']):
+            store = Store()
+            network = Network({key: b'broken' for key in complete()})
+            with redirect_stdout(io.StringIO()) as output:
+                code = main(['--date', DAY, *dry], store=store, fetcher=network)
+            self.assertEqual(code, 1)
+            report = json.loads(output.getvalue())
+            self.assertEqual(report['status'], 'invalid')
+            self.assertFalse(report['published'])
+            self.assertIsNone(store.get('chips/current.json'))
+
     def test_truncated_futures_csv_isolated_at_cli_so_valid_aggregate_still_publishes(self):
         # 獨立Standards審查短fixture：欄名完整，末列少淨口數，不得整批變成sources={}。
         truncated = ("日期,商品名稱,身份別,多空未平倉口數淨額\n"
@@ -287,6 +299,31 @@ class IndependentChipsTest(unittest.TestCase):
         with self.assertRaises(StateIntegrityError):
             run_update(yesterday, store, fetcher=Network(complete(yesterday)), recent_days=1)
         self.assertEqual(len(store.puts), puts)
+
+    def test_dry_run_stop_is_failure_with_safe_origin_and_skipped_sources(self):
+        from logs.fetch_analysis_data import FetchStopped
+        for preexisting in (False, True):
+            with self.subTest(preexisting=preexisting):
+                store = Store()
+                if preexisting:
+                    run_update(DAY, store, fetcher=Network(complete()), recent_days=1)
+                previous = dict(store.items)
+                network = Network(complete())
+                calls = []
+                def fetch(kind, day):
+                    calls.append((kind, day))
+                    if kind == "futures":
+                        raise FetchStopped("官方端點回傳 HTTP 429，依規則停止：https://official.test/?sensitive=123")
+                    return network(kind, day)
+                with redirect_stdout(io.StringIO()) as output:
+                    code = main(["--date", DAY, "--dry-run"], store=store, fetcher=fetch)
+                report = json.loads(output.getvalue())
+                self.assertEqual((code, report["status"]), (1, "stopped"))
+                self.assertEqual(report["stop"], {"request": "futures", "data_date": DAY, "reason": "http-429"})
+                self.assertEqual(report["sources"]["margin"]["status"], "not-attempted")
+                self.assertEqual(calls, [("foreign", DAY), ("futures", DAY)])
+                self.assertNotIn("sensitive", output.getvalue())
+                self.assertEqual(store.items, previous)
 
     def test_rate_limit_stops_further_requests_preserving_prior_data(self):
         store = Store()

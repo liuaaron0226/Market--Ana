@@ -179,7 +179,7 @@ def _otc_quotes_empty(response) -> bool:
 
 
 def otc_quotes_day(out: Path, db_path: Path, day: str, catalog, *, get: Callable | None = None,
-                   sleep: Callable = time.sleep) -> dict:
+                   sleep: Callable = time.sleep, checked_response=None) -> dict:
     import otc_history as oh
     import etf_history
 
@@ -190,7 +190,9 @@ def otc_quotes_day(out: Path, db_path: Path, day: str, catalog, *, get: Callable
     gate = None
     if not raw.exists():
         gate = _Gate(get or _session_getter(oh.http_get), _otc_quotes_empty)
-        if gate.probe(None, oh.DAILY_QUOTES_URL, {"date": _roc_slash(day), "id": "", "response": "csv"}):
+        if checked_response is not None:
+            gate.first = checked_response
+        elif gate.probe(None, oh.DAILY_QUOTES_URL, {"date": _roc_slash(day), "id": "", "response": "csv"}):
             return {"status": "not_published", "requests": gate.requests}
         summary = oh.fetch_history(out, [compact], get=gate.replay, sleep=sleep)
         if summary["stopped"]:
@@ -1068,7 +1070,8 @@ def refresh_taiex_month(index_dir: Path, day: str, *, get: Callable | None = Non
     return {"status": "refreshed", "requests": 1}
 
 
-def fetch_day(day: str, *, root: Path = ROOT, sleep: Callable = time.sleep, include_fundamentals: bool = True) -> dict:
+def fetch_day(day: str, *, root: Path = ROOT, sleep: Callable = time.sleep, include_fundamentals: bool = True,
+              checked_otc_response=None) -> dict:
     """抓指定交易日缺的官方原件並附加入庫（各資料集一次只抓一天，沿用模組限流）。
 
     回傳每個資料集的狀態；必要資料集（兩市場行情與法人）未公布或被擋時整體為 incomplete。
@@ -1102,7 +1105,7 @@ def fetch_day(day: str, *, root: Path = ROOT, sleep: Callable = time.sleep, incl
                                                        data / "valuation-history/valuation.sqlite", day, sleep=sleep))
     catalog = oh.load_default_catalog()
     timed("otc_quotes", lambda: otc_quotes_day(data / "otc-history", data / "otc-history/otc_history.sqlite", day,
-                                               catalog, sleep=sleep))
+                                               catalog, sleep=sleep, checked_response=checked_otc_response))
     _interval(datasets["otc_quotes"], sleep)
     # 股票型 ETF 的日線：名錄裡新出現的才從原件補歷史，沒有新的就只讀名錄（不發請求）；非必要資料集，失敗不擋發布
     import etf_history

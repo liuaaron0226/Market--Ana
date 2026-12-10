@@ -11,6 +11,7 @@ import hashlib
 import io
 import json
 import math
+import re
 import tempfile
 from contextlib import redirect_stdout
 from datetime import date, datetime, timedelta, timezone
@@ -35,7 +36,9 @@ class NotPublished(ValueError):
 
 
 class StopRequests(RuntimeError):
-    pass
+    def __init__(self, kind, day, reason):
+        super().__init__(reason)
+        self.summary = {"request": kind, "data_date": day, "reason": reason}
 
 
 def _json(value):
@@ -120,15 +123,25 @@ def _response(fetcher, kind, day):
     try:
         response = fetcher(kind, day)
     except (OSError, RuntimeError) as error:
-        # 不在公開結果轉印遠端本文、URL參數或例外全文。
-        raise StopRequests("官方請求失敗，本輪停止後續請求") from error
+        # OfficialClient 的例外含 URL／遠端訊息，公開回執只准輸出固定分類。
+        from logs.fetch_analysis_data import FetchStopped
+        from requests.exceptions import Timeout
+        reason = "request-failed"
+        if isinstance(error, (TimeoutError, Timeout)) or isinstance(error.__cause__, (TimeoutError, Timeout)):
+            reason = "timeout"
+        elif isinstance(error, FetchStopped):
+            if match := re.match(r"官方端點回傳 HTTP ([45][0-9]{2})，", str(error)):
+                reason = f"http-{match[1]}"
+            elif str(error).startswith("官方端點出現驗證要求，"):
+                reason = "verification-required"
+        raise StopRequests(kind, day, reason) from error
     if response.status in (403, 429) or response.status >= 500:
-        raise StopRequests(f"官方 HTTP {response.status}，本輪停止後續請求")
+        raise StopRequests(kind, day, f"http-{response.status}")
     if response.status != 200 or not isinstance(response.content, bytes) or len(response.content) > MAX_RAW_BYTES:
         raise ValueError("官方回應狀態／大小不符")
     prefix = response.content[:10000].decode("utf-8", errors="ignore").lower()
     if any(mark in prefix for mark in ("captcha", "驗證碼", "人機驗證", "access denied", "robot check")):
-        raise StopRequests("官方要求驗證，本輪停止後續請求")
+        raise StopRequests(kind, day, "verification-required")
     return response
 
 
@@ -295,7 +308,7 @@ def run_update(day, store, *, fetcher=None, dry_run=False, recent_days=5):
                 continue
             status = {"data_date": stamp, "last_success_date": max(records[kind], default=None)}
             if stopped:
-                status["status"] = "stopped"
+                status["status"] = "not-attempted"
             else:
                 try:
                     record = _fetch_source(kind, stamp, fetcher, raw, observations)
@@ -306,8 +319,9 @@ def run_update(day, store, *, fetcher=None, dry_run=False, recent_days=5):
                     status.update(status="ready", last_success_date=max(records[kind]))
                 except NotPublished:
                     status["status"] = "waiting"
-                except StopRequests:
+                except StopRequests as error:
                     stopped = True
+                    result["stop"] = error.summary
                     status["status"] = "stopped"
                 except (ValueError, KeyError, IndexError, TypeError, AssertionError):
                     status["status"] = "invalid"
@@ -323,6 +337,10 @@ def run_update(day, store, *, fetcher=None, dry_run=False, recent_days=5):
     result["status"] = "ready" if ready else "partial" if any(day in records[kind] for kind in SOURCES) else "waiting"
     if stopped:
         result["status"] = "stopped"
+    elif all(source['status'] == 'invalid' for source in result['sources'].values()):
+        result['status'] = 'invalid'
+    elif dry_run:
+        result["status"] = "dry-run"
     result["observations"] = list(observations.values())
     if not dry_run:
         # 即使T86已到但同日價格還沒到，原件與來源證據也保留；不冒稱已發布名單。
@@ -335,13 +353,13 @@ def run_update(day, store, *, fetcher=None, dry_run=False, recent_days=5):
             elif json.loads(meta).get("sha256") != _sha(content):
                 raise StateIntegrityError("籌碼原件來源紀錄不符")
     if not result["changed"]:
-        return {**result, "status": "dry-run"} if dry_run else result
+        return result
     snapshot = _build_snapshot(records, store, raw, day)
     if previous and snapshot["chips"] == previous["chips"] and snapshot["detail"] == previous["detail"]:
         # 官方註記／格式換了但可發布內容相同，只留新原件，不重發內容版本。
-        return {**result, "changed": False, **({"status": "dry-run"} if dry_run else {})}
+        return {**result, "changed": False}
     if dry_run:
-        return {**result, "status": "dry-run"}
+        return result
     # 任何既有raw損毀、內容寫入或讀回失敗均在current切換前停止。
     content = _json(snapshot)
     sha = _sha(content)
@@ -364,7 +382,7 @@ def main(argv=None, *, store=None, fetcher=None):
     args = parser.parse_args(argv)
     try:
         report = run_update(args.date, store if store is not None else R2Store.from_env(), fetcher=fetcher, dry_run=args.dry_run)
-        code = 1 if report["status"] == "stopped" else 0
+        code = 1 if report["status"] in {"stopped", "invalid"} else 0
     except Exception as error:
         report = {"data_date": args.date, "status": "error", "published": False, "changed": False, "sources": {}, "error_type": type(error).__name__}
         code = 1

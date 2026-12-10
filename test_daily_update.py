@@ -1031,7 +1031,7 @@ class StatusFileTest(unittest.TestCase):
         fake_ingest.fetch_holidays.return_value = set()
         with unittest.mock.patch.dict("sys.modules", {"daily_ingest": fake_ingest}), \
                 unittest.mock.patch.object(du, "run", lambda *a, **k: record), \
-                unittest.mock.patch.object(du, "real_steps", lambda: []):
+                unittest.mock.patch.object(du, "real_steps", return_value=[]):
             return du.main(["--date", "2026-11-09", "--log-dir", str(self.log_dir), *argv])
 
     def test_waiting_exits_zero_but_cli_never_softens_an_already_failed_record(self) -> None:
