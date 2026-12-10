@@ -32,6 +32,7 @@ test_chips_update
 test_chips_workflow
 test_corporate_actions
 test_d1_migrate
+test_daily_probe_reuse
 test_eodhd_cache
 test_etf_classification
 test_etf_constituents

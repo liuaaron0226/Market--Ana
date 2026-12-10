@@ -697,6 +697,7 @@
       if (!dialog.open) current = 'usage';
       let pending = 0;
       try { pending = (await getJson('/api/admin/users')).users.filter(u => u.status === 'pending').length; } catch (_) { /* 讀不到就不標 */ }
+      footLink('https://action-review-1204.market-ana.pages.dev/', '技術分析與樣本外驗證');
       footLink('/admin/', '帳號管理', pending);
       if (pending) {
         const badge = el('b', 'st-badge num', String(pending));
