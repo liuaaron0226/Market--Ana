@@ -280,6 +280,20 @@ test("試呼叫失敗依原因分別說明，而且都不保存", async () => {
   }
 });
 
+test("模型別名暫時 404 或 503 時，改用 models 端點驗證金鑰：有效金鑰可保存，無效金鑰仍拒絕", async () => {
+  geminiReply = (url) => (String(url).includes("/models?") ? new Response(JSON.stringify({ models: [] }), { status: 200 }) : googleError(404, "NOT_FOUND", null, "model not found"));
+  const ok = await save();
+  assert.equal(ok.status, 200);
+  assert.equal(await decrypt(row()), FAKE_KEY);
+
+  await req("/api/friend-ai/key", { method: "DELETE" });
+  geminiReply = (url) => (String(url).includes("/models?") ? googleError(400, "INVALID_ARGUMENT", "API_KEY_INVALID") : googleError(503, "UNAVAILABLE", null));
+  const bad = await save();
+  assert.equal(bad.status, 400);
+  assert.equal((await bad.json()).reason, "invalid");
+  assert.equal(row(), undefined);
+});
+
 test("換金鑰時新金鑰試呼叫失敗：保留原本那把，不被覆蓋", async () => {
   await save();
   geminiReply = () => googleError(400, "INVALID_ARGUMENT", "API_KEY_INVALID");

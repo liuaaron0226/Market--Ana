@@ -19,8 +19,10 @@ export const CONSENT_ITEMS = [
 // 密文綁定 email：同一段密文搬到別人名下會解不開。排程解密時用同樣的 AAD。
 export const AAD_PREFIX = "market-ana/friend-gemini-key/v1|";
 export const STUDIO_URL = "https://aistudio.google.com/app/apikey";
-// 試呼叫用的模型：官方的 latest 別名，模型換代時不必改程式。
+// 試呼叫用的模型：官方的 latest 別名，模型換代時不必改程式；若該別名暫時 503／404 或不收極短 maxOutputTokens，
+// 退回只驗金鑰的 models 清單端點（不耗額度、仍會擋無效與撤銷金鑰）。
 export const TRIAL_URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent";
+export const TRIAL_MODELS_URL = "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1";
 // 排程（02 票）挑金鑰用的查詢：已核准、金鑰有效、同意是現行版本（參數＝CONSENT_VERSION）。
 export const USABLE_FRIENDS =
   "FROM friend_gemini_keys k JOIN users u ON u.email = k.email " +
@@ -86,11 +88,27 @@ async function encrypt(master, email, plain) {
   return { ciphertext: toBase64(sealed), iv: toBase64(iv) };
 }
 
-// 試呼叫：金鑰只放標頭，不放網址。上游的錯誤內容只拿來分類，不轉給使用者，也不記錄。
+// 試呼叫：金鑰只放標頭，不放網址。上游的錯誤內容只拿來分類，不轉給使用者，也不記錄金鑰。
+async function classifyTrialFailure(res) {
+  let error = {};
+  try { error = (await res.json()).error || {}; } catch { /* 非 JSON 的錯誤頁 */ }
+  const reasons = Array.isArray(error.details) ? error.details.map((detail) => detail?.reason) : [];
+  if (res.status === 429 || res.status === 402) return "quota";
+  if (res.status === 401) return "invalid";
+  if (res.status === 403) return "revoked";
+  if (res.status === 400) {
+    if (error.status === "FAILED_PRECONDITION") return "region";
+    if (reasons.includes("API_KEY_INVALID") || /api key/i.test(String(error.message || ""))) return "invalid";
+  }
+  console.warn("friend-ai trial upstream error:", res.status, String(error.status || ""));
+  return "unavailable";
+}
+
 async function trialCall(apiKey, deps) {
+  const fetchImpl = deps.geminiFetch || fetch;
   let res;
   try {
-    res = await (deps.geminiFetch || fetch)(TRIAL_URL, {
+    res = await fetchImpl(TRIAL_URL, {
       method: "POST",
       headers: { "content-type": "application/json", "x-goog-api-key": apiKey },
       body: JSON.stringify({ contents: [{ parts: [{ text: "回覆 OK" }] }], generationConfig: { maxOutputTokens: 16 } }),
@@ -100,17 +118,22 @@ async function trialCall(apiKey, deps) {
     throw new FriendAiError("unavailable");
   }
   if (res.ok) return;
-  let error = {};
-  try { error = (await res.json()).error || {}; } catch { /* 非 JSON 的錯誤頁 */ }
-  const reasons = Array.isArray(error.details) ? error.details.map((detail) => detail?.reason) : [];
-  if (res.status === 429 || res.status === 402) throw new FriendAiError("quota");
-  if (res.status === 401) throw new FriendAiError("invalid");
-  if (res.status === 403) throw new FriendAiError("revoked");
-  if (res.status === 400) {
-    if (error.status === "FAILED_PRECONDITION") throw new FriendAiError("region");
-    if (reasons.includes("API_KEY_INVALID") || /api key/i.test(String(error.message || ""))) throw new FriendAiError("invalid");
+  const reason = await classifyTrialFailure(res);
+  if (reason !== "unavailable") throw new FriendAiError(reason);
+
+  // 模型別名 404／503 或請求參數不相容時，改打輕量 models 端點確認金鑰是否有效（仍會擋無效與撤銷金鑰）。
+  let fallback;
+  try {
+    fallback = await fetchImpl(TRIAL_MODELS_URL, {
+      method: "GET",
+      headers: { "x-goog-api-key": apiKey },
+      signal: AbortSignal.timeout(15_000),
+    });
+  } catch {
+    throw new FriendAiError("unavailable");
   }
-  throw new FriendAiError("unavailable");
+  if (fallback.ok) return;
+  throw new FriendAiError(await classifyTrialFailure(fallback));
 }
 
 const countKeys = async (db) => Number((await db.prepare("SELECT COUNT(*) AS n FROM friend_gemini_keys").first()).n);
