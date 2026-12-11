@@ -1265,7 +1265,7 @@
       else updateLiveStatus({ ok: true, market_open: false, live: false });
     } catch (error) {
       if (sequence !== requestSequence || error.name === 'AbortError') return;
-      $('status').textContent = '本機服務沒有回應，請稍後再試。';
+      $('status').textContent = '資料服務沒有回應，請稍後再試。';
     } finally {
       if (sequence === requestSequence) $('content').setAttribute('aria-busy', 'false');
     }
@@ -1296,6 +1296,7 @@
     const on = favorites.has(code);
     button.dataset.busy = '1';
     button.setAttribute('aria-pressed', String(!on));   // 先翻過去，失敗再翻回來
+    let failMessage = '';
     try {
       const response = await fetch(on ? `/api/watchlist/${encodeURIComponent(code)}` : '/api/watchlist', {
         method: on ? 'DELETE' : 'POST', credentials: 'same-origin',
@@ -1304,10 +1305,16 @@
       if (!response.ok) throw new Error((await response.json().catch(() => ({}))).message || '暫時無法處理，請稍後再試');
       if (on) favorites.delete(code); else favorites.add(code);
     } catch (error) {
-      button.title = error.message;
+      failMessage = error.message || '暫時無法處理，請稍後再試';
     }
     delete button.dataset.busy;
-    if (button.dataset.code === code) syncFavorite(code);
+    if (button.dataset.code === code) {
+      await syncFavorite(code);
+      if (failMessage) {
+        button.title = failMessage;
+        $('status').textContent = `自選更新失敗：${failMessage}`;
+      }
+    }
   });
 
   $('comparePeriods').addEventListener('click', event => {

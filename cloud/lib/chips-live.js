@@ -44,6 +44,8 @@ function validateSnapshot(snapshot) {
   }
 }
 
+const snapshotCache = new WeakMap();
+
 export async function loadChipsSnapshot(store) {
   if (!store) return null;
   const object = await store.get(CURRENT);
@@ -51,6 +53,10 @@ export async function loadChipsSnapshot(store) {
   const pointer = decode(await bytesOf(object));
   if (pointer.schema !== "chips-current/v1" || !/^[a-f0-9]{64}$/.test(pointer.sha256) ||
       pointer.key !== `chips/snapshots/${pointer.sha256}.json`) throw new Error("籌碼指標格式不符");
+  const cached = snapshotCache.get(store);
+  if (cached && cached.sha === pointer.sha256 && cached.dataDate === pointer.data_date) {
+    return cached.snapshot;
+  }
   const content = await store.get(pointer.key);
   if (!content) throw new Error("籌碼快照不存在");
   const bytes = await bytesOf(content);
@@ -58,6 +64,7 @@ export async function loadChipsSnapshot(store) {
   const snapshot = decode(bytes);
   if (snapshot.data_date !== pointer.data_date) throw new Error("籌碼快照日期不符");
   validateSnapshot(snapshot);
+  snapshotCache.set(store, { sha: pointer.sha256, dataDate: pointer.data_date, snapshot });
   return snapshot;
 }
 

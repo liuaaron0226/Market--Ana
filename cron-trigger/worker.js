@@ -72,6 +72,7 @@ export async function dispatch(cron, scheduledTime, env, fetcher = fetch) {
         "X-GitHub-Api-Version": "2022-11-28",
       },
       body: JSON.stringify(body),
+      signal: AbortSignal.timeout(15_000),
     },
   );
   if (response.status !== 204) {

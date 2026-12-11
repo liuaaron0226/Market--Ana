@@ -16,6 +16,7 @@ on:
   workflow_run:
     workflows: [announcements]
     types: [completed]
+    branches: [main]
   workflow_dispatch:
     inputs:
       slot:

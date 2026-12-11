@@ -27,7 +27,12 @@ export const CHAIN_MAP_PAGE = /^\/chain-map(?:\/|\.html|\.js|\.css)?$/;
 
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 const json = (status, body) => new Response(JSON.stringify(body), {
-  status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "private, no-store" },
+  status, headers: {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "private, no-store",
+    "x-content-type-options": "nosniff",
+    "x-robots-tag": "noindex, nofollow",
+  },
 });
 const missingTable = (error) => /no such table/i.test(String(error?.message));
 const UNAVAILABLE = { available: false };

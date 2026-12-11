@@ -11,6 +11,7 @@ export function d1OverHttp({ accountId, databaseId, token, fetchImpl = fetch }) 
       method: "POST",
       headers: { Authorization: `Bearer ${token}`, "content-type": "application/json" },
       body: JSON.stringify({ sql, params }),
+      signal: AbortSignal.timeout(20_000),
     });
     let payload = null;
     try { payload = await response.json(); } catch { /* 下面一起當成失敗 */ }

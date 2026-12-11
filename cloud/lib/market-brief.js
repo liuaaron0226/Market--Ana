@@ -14,7 +14,12 @@ const SLOTS = ["morning", "midday", "close", "evening"];   // 一天裡的先後
 const OWNER_ONLY = new Set(["tracking"]);
 
 const json = (status, body) => new Response(JSON.stringify(body), {
-  status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "private, no-store" },
+  status, headers: {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "private, no-store",
+    "x-content-type-options": "nosniff",
+    "x-robots-tag": "noindex, nofollow",
+  },
 });
 const missingTable = (error) => /no such table/i.test(String(error?.message));
 const text = (value) => typeof value === "string" && value.trim() !== "";

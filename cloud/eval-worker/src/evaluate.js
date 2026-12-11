@@ -39,15 +39,19 @@ async function verifyIncoming(token, teamDomain, fetchImpl) {
   const parts = String(token).split(".");
   if (parts.length !== 3) throw new Error("malformed");
   const header = JSON.parse(new TextDecoder().decode(b64urlBytes(parts[0])));
-  if (header.alg !== "RS256") throw new Error("bad alg");
+  if (header.alg !== "RS256" || typeof header.kid !== "string") throw new Error("bad alg");
   const resp = await fetchImpl(`${teamDomain}/cdn-cgi/access/certs`);
+  if (!resp.ok) throw new Error("jwks fetch failed");
   const jwk = ((await resp.json()).keys || []).find((k) => k.kid === header.kid);
   if (!jwk) throw new Error("unknown kid");
   const key = await crypto.subtle.importKey("jwk", jwk, ALG, false, ["verify"]);
   const ok = await crypto.subtle.verify(ALG, key, b64urlBytes(parts[2]), enc.encode(`${parts[0]}.${parts[1]}`));
   if (!ok) throw new Error("bad signature");
   const claims = JSON.parse(new TextDecoder().decode(b64urlBytes(parts[1])));
-  if (typeof claims.exp === "number" && claims.exp < Math.floor(Date.now() / 1000) - 60) throw new Error("expired");
+  const now = Math.floor(Date.now() / 1000);
+  if (claims.iss && claims.iss !== teamDomain) throw new Error("bad iss");
+  if (typeof claims.exp !== "number" || claims.exp < now - 60) throw new Error("expired");
+  if (typeof claims.nbf === "number" && claims.nbf > now + 60) throw new Error("not yet valid");
   if (!claims.nonce) throw new Error("no nonce");
   return claims;
 }
@@ -66,7 +70,8 @@ export async function evaluate(request, env, deps = { fetchImpl: (...a) => fetch
   try {
     const body = await request.json();
     const claims = await verifyIncoming(body.token, TEAM_DOMAIN, deps.fetchImpl);
-    const email = String(claims.identity?.email || "").toLowerCase();
+    const rawEmail = String(claims.identity?.email || "");
+    const email = /^[\x21-\x7e]+$/.test(rawEmail) ? rawEmail.toLowerCase() : "";
     let allowed = false;
     if (email && email === OWNER_EMAIL.toLowerCase()) allowed = true;
     else if (email) {

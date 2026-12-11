@@ -110,20 +110,24 @@ export async function runDataHealthAlert(env, { now = Date.now, pushFetch = fetc
   }
   rows.delete(WRITE_CHECK_KEY);
 
-  // 新出的問題開一筆（恢復過的那一列重新開）
+  // 新出的問題開一筆（恢復過的那一列重新開）、恢復正常的收掉：合併進單一 db.batch，避免大量異常時撞破 Workers 50 subrequest 上限
+  const stateWrites = [];
   for (const item of problems) {
     const row = rows.get(item.key);
     if (row && !row.closed_at) continue;
-    await db.prepare(
+    stateWrites.push(db.prepare(
       "INSERT INTO data_health_alerts (key, state, since, opened_at) VALUES (?, ?, ?, ?) "
       + "ON CONFLICT (key) DO UPDATE SET state = excluded.state, since = excluded.since, opened_at = excluded.opened_at, "
       + "start_sent_at = NULL, closed_at = NULL, end_sent_at = NULL WHERE data_health_alerts.closed_at IS NOT NULL",
-    ).bind(item.key, item.state, item.since, nowIso).run();
+    ).bind(item.key, item.state, item.since, nowIso));
   }
-  // 恢復正常的收掉（那一份這一輪讀不到時不動它）
   for (const [key, row] of rows) {
     if (row.closed_at || byKey.get(key)?.state !== "ok") continue;
-    await db.prepare("UPDATE data_health_alerts SET closed_at = ? WHERE key = ? AND closed_at IS NULL").bind(nowIso, key).run();
+    stateWrites.push(db.prepare("UPDATE data_health_alerts SET closed_at = ? WHERE key = ? AND closed_at IS NULL").bind(nowIso, key));
+  }
+  if (stateWrites.length) {
+    if (typeof db.batch === "function" && stateWrites.length > 1) await db.batch(stateWrites);
+    else for (const stmt of stateWrites) await stmt.run();
   }
 
   rows = await readRows();
@@ -151,12 +155,13 @@ export async function runDataHealthAlert(env, { now = Date.now, pushFetch = fetc
   async function deliver(kind, list, column, guard) {
     if (!list.length) return 0;
     if (left <= 0) { result.capped = true; return 0; }
-    const claimed = [];
-    for (const item of list) {
-      const done = await db.prepare(`UPDATE data_health_alerts SET ${column} = ? WHERE key = ? AND ${column} IS NULL AND ${guard}`)
-        .bind(nowIso, item.key).run();
-      if (done.meta.changes) claimed.push(item);
-    }
+    const claimStmts = list.map((item) => db.prepare(
+      `UPDATE data_health_alerts SET ${column} = ? WHERE key = ? AND ${column} IS NULL AND ${guard}`,
+    ).bind(nowIso, item.key));
+    const claimResults = typeof db.batch === "function" && claimStmts.length > 1
+      ? await db.batch(claimStmts)
+      : await Promise.all(claimStmts.map((stmt) => stmt.run()));
+    const claimed = list.filter((_, i) => claimResults[i]?.meta?.changes);
     if (!claimed.length) return 0;
     let delivered = false;
     for (const device of [...alive]) {
@@ -168,9 +173,11 @@ export async function runDataHealthAlert(env, { now = Date.now, pushFetch = fetc
       if (sent.gone) alive = alive.filter((other) => other.endpoint !== device.endpoint);
     }
     if (!delivered) {
-      for (const item of claimed) {
-        await db.prepare(`UPDATE data_health_alerts SET ${column} = NULL WHERE key = ? AND ${column} = ?`).bind(item.key, nowIso).run();
-      }
+      const rollbackStmts = claimed.map((item) => db.prepare(
+        `UPDATE data_health_alerts SET ${column} = NULL WHERE key = ? AND ${column} = ?`,
+      ).bind(item.key, nowIso));
+      if (typeof db.batch === "function" && rollbackStmts.length > 1) await db.batch(rollbackStmts);
+      else for (const stmt of rollbackStmts) await stmt.run();
       result.retry = (result.retry || 0) + claimed.length;
       return 0;
     }

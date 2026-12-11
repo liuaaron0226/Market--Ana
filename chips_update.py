@@ -23,6 +23,7 @@ from foreign_futures import NotContractsCsv, parse_contracts_csv
 from listed_institutional import parse_t86_json
 from logs.build_analysis_data import parse_institutional
 from state_sync import R2Store, StateIntegrityError, require_iso_date
+from trading_days import is_trading_day, known_holidays
 
 ROOT = Path(__file__).resolve().parent
 CURRENT = "chips/current.json"
@@ -290,16 +291,19 @@ def run_update(day, store, *, fetcher=None, dry_run=False, recent_days=5):
     if previous and day < previous["data_date"]:
         raise StateIntegrityError("不能以舊查詢日回退籌碼快照")
     records = copy.deepcopy(previous["records"]) if previous else {kind: {} for kind in SOURCES}
+    verified_raw = {}
     for by_day in records.values():
         for record in by_day.values():
             for ref in record["raw"]:
-                _read_raw(ref, store, {})
+                if ref["key"] not in verified_raw:
+                    verified_raw[ref["key"]] = _read_raw(ref, store, verified_raw)
     result = {"data_date": day, "status": "waiting", "published": False, "changed": False, "sources": {}, "catchup": []}
     fetcher = fetcher or OfficialFetcher()
+    holidays = known_holidays(day)
     targets = [day]
-    for offset in range(1, 8):
+    for offset in range(1, 10):
         earlier = date.fromisoformat(day) - timedelta(days=offset)
-        if earlier.weekday() < 5 and len(targets) < recent_days:
+        if is_trading_day(earlier.isoformat(), holidays) and len(targets) < recent_days:
             targets.append(earlier.isoformat())
     raw, observations, stopped = {}, {}, False
     for stamp in targets:
@@ -354,7 +358,7 @@ def run_update(day, store, *, fetcher=None, dry_run=False, recent_days=5):
                 raise StateIntegrityError("籌碼原件來源紀錄不符")
     if not result["changed"]:
         return result
-    snapshot = _build_snapshot(records, store, raw, day)
+    snapshot = _build_snapshot(records, store, {**verified_raw, **raw}, day)
     if previous and snapshot["chips"] == previous["chips"] and snapshot["detail"] == previous["detail"]:
         # 官方註記／格式換了但可發布內容相同，只留新原件，不重發內容版本。
         return {**result, "changed": False}

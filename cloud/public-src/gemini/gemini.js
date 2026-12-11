@@ -31,7 +31,7 @@
   const errorText = (res, fallback) => res?.body?.message || res?.body?.error || fallback;
 
   function say(text) {
-    const msg = view.querySelector(".msg");
+    const msg = view.querySelector('.msg[role="alert"]') || view.querySelector(".msg");
     if (msg) msg.textContent = text || "";
   }
 

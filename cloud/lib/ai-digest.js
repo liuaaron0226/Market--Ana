@@ -42,9 +42,10 @@ export async function handleAiDigest(request, env, { owner = false } = {}) {
   if (!latest?.data_date) {
     return json(200, { data_date: null, market: digest(null), flow: digest(null), ...(scope === "portfolio" ? { stocks: { status: "unproduced", items: [] } } : {}) });
   }
-  const { results } = await env.DB.prepare(
-    "SELECT digest_type, subject, content_json, input_sha256, status, updated_at FROM ai_daily WHERE data_date = ? ORDER BY digest_type, subject",
-  ).bind(latest.data_date).all();
+  const query = scope === "home"
+    ? "SELECT digest_type, subject, content_json, input_sha256, status, updated_at FROM ai_daily WHERE data_date = ? AND digest_type IN ('market', 'flow') ORDER BY digest_type, subject"
+    : "SELECT digest_type, subject, content_json, input_sha256, status, updated_at FROM ai_daily WHERE data_date = ? ORDER BY digest_type, subject";
+  const { results } = await env.DB.prepare(query).bind(latest.data_date).all();
   const market = results.find(row => row.digest_type === "market" && row.subject === "market");
   const flow = results.find(row => row.digest_type === "flow" && row.subject === "market");
   const body = { data_date: latest.data_date, market: digest(market), flow: digest(flow) };

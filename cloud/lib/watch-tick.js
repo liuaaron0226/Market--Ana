@@ -6,6 +6,7 @@
 import { releasePolicy } from "./release-policy.js";
 import { fetchFugleQuote } from "./live-quotes.js";
 import { pushConfigured, sendOne } from "./web-push.js";
+import { isTradingDay } from "./trading-calendar.js";
 
 const WATCHED = new Set(["還沒到", "接近"]);
 const EDITION_ORDER = { evening: 0, morning: 1 };
@@ -17,11 +18,13 @@ const DEFAULT_SUBREQUESTS = 45;
 const HOLIDAY_PROBES = 3;
 
 const taipei = (ms) => new Date(ms + 8 * 3600_000);
-// 台北週一到週五 09:00–13:30（和個股頁即時報價的交易時段同一個定義）。國定休市由報價日期判斷。
+// 台北交易日 09:00–13:30（含週末與國定休市日曆判斷，避免休市日空耗 D1 與 Fugle 額度）。
 function marketWindow(ms) {
   const local = taipei(ms);
+  const dayStr = local.toISOString().slice(0, 10);
+  if (!isTradingDay(dayStr)) return false;
   const minutes = local.getUTCHours() * 60 + local.getUTCMinutes();
-  return local.getUTCDay() >= 1 && local.getUTCDay() <= 5 && minutes >= 9 * 60 && minutes < 13 * 60 + 30;
+  return minutes >= 9 * 60 && minutes < 13 * 60 + 30;
 }
 const fmt = (value) => Number(value).toLocaleString("en-US", { maximumFractionDigits: 2 });
 const parse = (text) => { try { return JSON.parse(text); } catch { return null; } };

@@ -42,7 +42,12 @@ const HEADLINE_SOURCES = [
 export const MARKET_NEWS_PATH = /^\/api\/market-news$/;
 
 const json = (status, body) => new Response(JSON.stringify(body), {
-  status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "private, no-store" },
+  status, headers: {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "private, no-store",
+    "x-content-type-options": "nosniff",
+    "x-robots-tag": "noindex, nofollow",
+  },
 });
 const isoSeconds = (ms) => new Date(ms).toISOString().slice(0, 19) + "Z";
 const missingTable = (error) => /no such table/i.test(String(error?.message));

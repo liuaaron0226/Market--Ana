@@ -356,12 +356,20 @@ async function listHoldings(db, email, deps) {
     todayCloses(results.filter((item) => !isFund(item) && analysis.get(item.code) !== null), deps),
     officialPrices(unresolved, deps.quoteFetch, deps.now || Date.now),
   ]);
-  // 存下官方行情只是快取；寫不進去（2026-11-24 D1 當天寫入額度用完）時照樣回這次查到的價，讀庫存不因此失敗。
+  // 存下官方行情只是快取；只在價格或日期真的變動時寫入，並合併成單一 batch 減少 D1 寫入次數。
   try {
+    const existingByCode = new Map(results.map((item) => [item.code, item]));
+    const stmts = [];
     for (const [code, quote] of official) {
-      await db.prepare(
+      const prev = existingByCode.get(code);
+      if (prev && Number(prev.last_price) === quote.price && prev.price_as_of === quote.asOf && prev.price_source === quote.source) continue;
+      stmts.push(db.prepare(
         "UPDATE user_holdings SET last_price = ?, price_as_of = ?, price_source = ? WHERE email = ? AND code = ?",
-      ).bind(quote.price, quote.asOf, quote.source, email, code).run();
+      ).bind(quote.price, quote.asOf, quote.source, email, code));
+    }
+    if (stmts.length) {
+      if (typeof db.batch === "function" && stmts.length > 1) await db.batch(stmts);
+      else for (const stmt of stmts) await stmt.run();
     }
   } catch (error) {
     console.warn("holding price cache not saved:", String(error?.message || error));

@@ -113,7 +113,10 @@ function parseRetryAfter(value, nowMs) {
 }
 
 async function requestJson(fetchImpl, url, key, nowMs) {
-  const response = await fetchImpl(url, { headers: { accept: "application/json", "X-API-KEY": key } });
+  const response = await fetchImpl(url, {
+    headers: { accept: "application/json", "X-API-KEY": key },
+    signal: AbortSignal.timeout(10_000),
+  });
   if (!response.ok) {
     const error = new Error(`Fugle HTTP ${response.status}`);
     error.status = response.status;

@@ -94,7 +94,7 @@ test("同一個指數 60 秒內只問來源一次（不同人也一樣）；過�
   assert.equal(calls.length, 3);
 });
 
-test("同時進來的請求只問來源一次", async () => {
+test("同時進來的請求不跨請求共享 I/O Promise（符合 Cloudflare Workers 限制），完成後由快取服務", async () => {
   let release;
   const gate = new Promise((resolve) => { release = resolve; });
   const good = upstream;
@@ -103,8 +103,11 @@ test("同時進來的請求只問來源一次", async () => {
   await new Promise((resolve) => setTimeout(resolve, 20));
   release();
   const [a, b] = await both;
-  assert.equal(calls.length, 1);
   assert.deepEqual(a, b);
+  const afterCount = calls.length;
+  const third = await body("/api/indices/n225/intraday");
+  assert.equal(calls.length, afterCount);
+  assert.deepEqual(third, a);
 });
 
 test("來源被擋（429）、回錯（500）、格式不對、回 error：給最近一次成功的那一份並標 stale", async () => {

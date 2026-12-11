@@ -19,7 +19,12 @@ const RESOLVED = ["met", "failed"];
 const MARKET = "market";
 
 const json = (status, body) => new Response(JSON.stringify(body), {
-  status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "private, no-store" },
+  status, headers: {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "private, no-store",
+    "x-content-type-options": "nosniff",
+    "x-robots-tag": "noindex, nofollow",
+  },
 });
 const missingTable = (error) => /no such table/i.test(String(error?.message));
 const taipeiDate = (ms) => new Date(ms + TAIPEI_OFFSET_MS).toISOString().slice(0, 10);

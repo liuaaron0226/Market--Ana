@@ -11,10 +11,10 @@ export async function onRequest(context) {
   try {
     const mis = await probeMis({ fetchImpl: context.fetch || fetch });
     return new Response(JSON.stringify({ environment: "cloudflare-pages", mis }), { status: 200, headers });
-  } catch (error) {
+  } catch {
     return new Response(JSON.stringify({
       environment: "cloudflare-pages",
-      mis: { ok: false, error: error instanceof Error ? error.message : "MIS probe 失敗" },
+      mis: { ok: false, error: "MIS probe 失敗" },
     }), { status: 503, headers });
   }
 }

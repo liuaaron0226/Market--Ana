@@ -1672,7 +1672,10 @@
         <div><dt>資料生成時間</dt><dd class="num">${esc(A.meta.generated_at)}</dd></div>
       </dl></section>
       <section class="detail-section"><h3>官方端點</h3><ul class="source-list">
-        ${Object.entries(endpoints).map(([key, url]) => `<li><span>${esc(key)}</span><br><a href="${esc(url)}" target="_blank" rel="noreferrer">${esc(url)}</a></li>`).join('')}
+        ${Object.entries(endpoints).map(([key, url]) => {
+          const safeUrl = typeof url === 'string' && /^https?:\/\//i.test(url.trim()) ? url.trim() : '';
+          return `<li><span>${esc(key)}</span><br>${safeUrl ? `<a href="${esc(safeUrl)}" target="_blank" rel="noreferrer">${esc(safeUrl)}</a>` : `<span>${esc(url)}</span>`}</li>`;
+        }).join('')}
       </ul></section>
       <section class="detail-section"><h3>資料說明</h3><ul class="limitation-list">
         ${(A.meta.source_notes || []).map(note => `<li>${esc(note)}</li>`).join('')}
@@ -1729,7 +1732,7 @@
         <article><time>${esc(item.published_at || '時間未核實')}</time><h3>${esc(item.source || '來源未標')}</h3>
         <p>${esc((item.facts && item.facts[0]) || item.analyst_inference || '內容未提供')}</p>
         <p>${esc(item.analyst_inference || '')}</p>
-        ${item.url ? `<a href="${esc(item.url)}" target="_blank" rel="noreferrer">查看來源</a>` : ''}</article>
+        ${typeof item.url === 'string' && /^https?:\/\//i.test(item.url.trim()) ? `<a href="${esc(item.url.trim())}" target="_blank" rel="noreferrer">查看來源</a>` : ''}</article>
       `).join('')}</div>
     ` : '<p class="panel-lede">目前沒有已核實的新聞事件。</p>';
   }
@@ -1872,7 +1875,10 @@
         setIntradayOptions(false);
         return; // 雲端沒有即時行情，不再輪詢
       }
-      if (!isJson) throw Object.assign(new Error('回應不是行情資料'), { note: '即時行情無法更新：登入可能已失效，請重新整理。目前顯示盤後資料。' });
+      if (!isJson) throw Object.assign(new Error('回應不是行情資料'), {
+        note: '即時行情無法更新：登入可能已失效，請重新整理。目前顯示盤後資料。',
+        stopPolling: true,
+      });
       const payload = body;
       if (!response.ok && !payload) throw new Error(`HTTP ${response.status}`);
       renderPayload(payload);
@@ -1890,7 +1896,8 @@
       setMarketHeader(fallbackMarketData(), { id: 'delay', label: '延遲' }, fallbackMarketDate());
       setIntradayOptions(false);
       loadPeriod(periodWithoutLive(), false);
-      schedulePoll(15000);
+      if (error.stopPolling) { window.clearTimeout(pollTimer); nextPollDelay = 0; }
+      else schedulePoll(15000);
     } finally {
       window.clearTimeout(timeout);
       polling = false;
@@ -2142,10 +2149,11 @@
       }
     } catch (error) {
       console.warn('[盤後資料]', error);
-      delay = OVERVIEW_RETRY;   // 保留最後成功的畫面；失敗不讓重試永久停住
+      // 登入失效或無權限時停止自動重試，避免背景無限打 API
+      delay = (error && (error.kind === 'auth' || error.kind === 'forbidden')) ? 0 : OVERVIEW_RETRY;
     } finally {
       overviewJob = null;
-      scheduleOverview(delay);
+      if (delay > 0) scheduleOverview(delay);
     }
   }
   document.addEventListener('visibilitychange', () => {

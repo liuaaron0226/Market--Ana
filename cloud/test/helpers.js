@@ -51,8 +51,13 @@ export function fakeD1(files = null) {
     execute: () => execute(sql, args),
   });
   function execute(sql, args) {
+    if (/^\s*(SELECT|WITH)\b/i.test(sql)) {
+      const rows = db.prepare(sql).all(...args);
+      measure(sql, args, rows);
+      return { results: rows, meta: { changes: 0 } };
+    }
     const r = db.prepare(sql).run(...args);
-    return { meta: { changes: Number(r.changes) } };
+    return { results: [], meta: { changes: Number(r.changes) } };
   }
   const resetMetrics = () => Object.assign(metrics, { selectQueries: 0, rowsReturned: 0, logicalRowsRead: 0, fullScanQueries: 0 });
   async function batch(statements) {

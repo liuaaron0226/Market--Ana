@@ -155,11 +155,10 @@ async function fetchSource(url, fetchImpl, transform) {
 // 存的是 { saved_at, body }：60 秒內直接回；超過就問來源，問不到再拿它當「最近一次成功的那一份」。
 const memory = new Map();
 const failedAt = new Map();
-const inflight = new Map();
 const cacheUrl = (key) => `https://index-intraday.cache.invalid/v1/${key}`;
 
 export function resetIntradayCache() {
-  memory.clear(); failedAt.clear(); inflight.clear();
+  memory.clear(); failedAt.clear();
 }
 
 const usable = (entry) => Boolean(entry && finite(entry.saved_at) && entry.body && entry.body.available === true);
@@ -197,19 +196,14 @@ async function loadCached(key, freshMs, produce, nowMs, cache) {
   const fallback = () => (age >= 0 && age <= KEEP_MS ? { body: entry.body, stale: true } : null);
   const failed = failedAt.get(key);
   if (finite(failed) && nowMs - failed >= 0 && nowMs - failed < RETRY_MS) return fallback();
-  let pending = inflight.get(key);
-  if (!pending) {
-    pending = (async () => {
-      try {
-        return await produce(nowMs);
-      } catch {
-        return null;
-      }
-    })();
-    inflight.set(key, pending);
-    pending.finally(() => inflight.delete(key));
+  // Cloudflare Workers 禁止跨請求 await 另一個請求建立的 I/O Promise，這裡不共用 inflight Promise，
+  // 改由各請求獨立取得後寫入記憶體與平台 Cache API。
+  let body = null;
+  try {
+    body = await produce(nowMs);
+  } catch {
+    body = null;
   }
-  const body = await pending;
   if (!body) {
     failedAt.set(key, nowMs);
     return fallback();

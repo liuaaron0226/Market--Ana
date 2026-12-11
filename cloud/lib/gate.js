@@ -37,7 +37,7 @@ const PENDING_CAP = 30;
 // 票 06 限速（Astra r1 建議值）：市場 API 全部每人每分 30 次；個股明細另限每分 12 次。固定一分鐘窗，邊界最多兩倍突發。
 // ticks：行情商免費方案的日內查詢是每分鐘 60 次，報價與分 K 輪詢約用掉 10 次，逐筆留 40 次。
 // friendAi：朋友保存、同意、刪除 Gemini 金鑰（保存會替他試呼叫一次 Gemini），所以另外限得緊一點；讀狀態不扣這一份。
-const RATE = { market: 30, detail: 12, userData: 60, live: 20, history: 30, ticks: 40, ticksShared: 20, timeshare: 20, hourly: 20, friendAi: 10, indices: 30, branches: 20, indexIntraday: 20 };
+const RATE = { market: 30, detail: 12, userData: 60, live: 20, history: 30, ticks: 40, ticksShared: 20, timeshare: 20, hourly: 20, friendAi: 10, indices: 30, branches: 20, indexIntraday: 20, forecast: 30, apply: 15 };
 // ticksShared：站主以外所有人合計每分鐘最多問幾次逐筆（逐筆每次都直接問富果；本人 2026-11-24「全部都開」之後加的總額度）。
 // indexIntraday：海外大盤的分時，開著時每分鐘更新一次，留到 20 次給切換指數與重新整理。
 // branches：主力分點的分點歷史，每進一檔個股頁問一次（一次要讀這一檔全部的分點日資料），留到每分鐘 20 次給換股。
@@ -193,7 +193,12 @@ async function handleAdminApi(request, env, path, owner) {
   if (!m || !ACTIONS[m[2]]) throw new HttpError(404, "找不到");
   if (request.method !== "POST") throw new HttpError(405, "方法不允許");
   await readJson(request);
-  const target = decodeURIComponent(m[1]).toLowerCase();
+  let target;
+  try {
+    target = decodeURIComponent(m[1]).toLowerCase();
+  } catch {
+    throw new HttpError(400, "帳號格式錯誤");
+  }
   const rule = ACTIONS[m[2]];
   if (target === owner) throw new HttpError(400, "站主帳號不能變更");
   const current = await statusOf(env.DB, target);
@@ -223,10 +228,10 @@ const memoryHits = new Map();
 const MEMORY_HITS_MAX = 5000;
 
 function consumeInMemory(email, bucket, minute, limit) {
-  if (memoryHits.size >= MEMORY_HITS_MAX) memoryHits.clear();
   for (const key of memoryHits.keys()) {
     if (Number(key.slice(key.lastIndexOf("|") + 1)) < minute) memoryHits.delete(key);
   }
+  if (memoryHits.size >= MEMORY_HITS_MAX) memoryHits.clear();
   const key = `${email}|${bucket}|${minute}`;
   const count = memoryHits.get(key) || 0;
   if (count >= limit) return false;
@@ -1053,7 +1058,14 @@ export async function handle(request, env, next, deps = defaultDeps) {
 
   try {
     if (isApply) {
-      if (path.startsWith("/apply/api/")) return await handleApplyApi(request, env, path, email, isOwner, deps);
+      if (path.startsWith("/apply/api/")) {
+        try {
+          await consume(DB, email, "apply", (deps.now || Date.now)(), deps.rate);
+        } catch (e) {
+          if (e instanceof RateLimited) return json(429, { error: "查詢太頻繁，請稍後再試" }, { "retry-after": String(e.retryAfter) });
+        }
+        return await handleApplyApi(request, env, path, email, isOwner, deps);
+      }
       if (!APPLY_FILES.has(path)) return fail(404, "找不到");
       return await cacheHashedAsset(request, await next());
     }
@@ -1124,13 +1136,20 @@ export async function handle(request, env, next, deps = defaultDeps) {
     if (path === DATA_HEALTH_PATH) return await handleDataHealthApi(request, env, deps, { isOwner: false });
     if (path === "/api/features") return json(200, policyForViewer(policy, false, env));
     if (path === "/api/holdings/level" && !policy.features.level_advice) return levelDisabled();
-    if (FORECAST_PATH.test(path)) return await handleForecastApi(request, env, path, { isOwner: false, policy });
+    if (FORECAST_PATH.test(path)) {
+      try {
+        await consume(DB, email, "forecast", (deps.now || Date.now)(), deps.rate);
+      } catch (e) {
+        if (e instanceof RateLimited) return json(429, { error: "查詢太頻繁，請稍後再試" }, { "retry-after": String(e.retryAfter) });
+      }
+      return await handleForecastApi(request, env, path, { isOwner: false, policy });
+    }
     if (FRIEND_AI_PATH.test(path)) return await handleFriendAiRequest(request, env, path, email, deps);
     if (isUserData) return await handleUserDataApi(request, env, path, email, deps, { isOwner: false, policy });
     // 富果即時行情（本人 2026-11-24「全部都開」）：MARKET_ANA_LIVE_QUOTES 是 "all" 時開給獲准使用者；其他寫法照舊只給站主
     const liveOpen = liveQuotesVisible(env, false);
     if (path === "/api/live" && liveOpen) return await handleIndexLiveApi(request, env, email, deps);
-    if (path === "/api/live" || path === "/api/mis-probe") return fail(403, "即時行情僅限站主使用");
+    if (path === "/api/live" || path === "/api/mis-probe" || path.startsWith("/api/mis-probe/")) return fail(403, "即時行情僅限站主使用");
     if (INDEX_PATH.test(path)) return await handleIndexApi(request, env, path, email, deps, { isOwner: false });
     if (INDEX_INTRADAY_PATH.test(path)) return await handleIndexIntradayApi(request, env, path, email, deps, { isOwner: false });
     if (isMarket) return await handleMarketApi(request, env, path, email, deps, { isOwner: false });

@@ -356,11 +356,14 @@ READY_SOURCES = ("listed_quotes", "otc_quotes", "listed_institutional", "otc_ins
 def official_ready(day: str, *, probes: dict[str, Callable] | None = None,
                    observations: list[dict] | None = None, clock=None) -> bool:
     """四源全部檢查；只存白名單小紀錄，不保存回應本文／例外訊息／憑證。"""
-    probes = _official_probes() if probes is None else probes
+    using_default_probes = probes is None
+    probes = _official_probes() if using_default_probes else probes
     clock = clock or SystemClock()
     rows = []
     reasons = {"ready", "not-published", "http-error", "invalid-payload", "date-mismatch"}
-    for name in READY_SOURCES:
+    for idx, name in enumerate(READY_SOURCES):
+        if using_default_probes and idx > 0:
+            clock.sleep(2)
         row = {"source": name, "observed_at": _stamp(clock), "as_of": None,
                "ready": False, "status": "error", "reason": "missing-probe", "missing": []}
         if name in probes:

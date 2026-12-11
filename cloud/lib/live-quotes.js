@@ -214,17 +214,27 @@ export function createLiveQuoteService({ fetchImpl = fetch, now = Date.now,
   fugleQuoteIntervalMs = FUGLE_QUOTE_INTERVAL_MS, fugleCandleIntervalMs = FUGLE_CANDLE_INTERVAL_MS,
   fugleClosedCandleIntervalMs = FUGLE_CLOSED_CANDLE_INTERVAL_MS } = {}) {
   const states = new Map();
+  const MAX_STATES = 500;
 
   const stateFor = (code, market) => {
     const key = `${market}:${code}`;
-    if (!states.has(key)) states.set(key, {
-      quote: null, fetchedAt: 0, lastAttempt: 0, lastChartAt: 0, lastFugleCandlesAt: 0,
-      retryAt: 0, failures: 0, error: null, points: [], minutes: [], book: null, lastCumulativeVolume: null, provider: null,
-    });
+    if (!states.has(key)) {
+      if (states.size >= MAX_STATES) states.delete(states.keys().next().value);
+      states.set(key, {
+        quote: null, fetchedAt: 0, lastAttempt: 0, lastChartAt: 0, lastFugleCandlesAt: 0,
+        retryAt: 0, failures: 0, error: null, points: [], minutes: [], book: null, lastCumulativeVolume: null, provider: null,
+      });
+    }
     return states.get(key);
   };
 
   function rememberQuote(state, quote, nowMs, sampleIntervalMs) {
+    if (state.quote?.data_date && quote?.data_date && quote.data_date !== state.quote.data_date) {
+      state.points = [];
+      state.minutes = [];
+      state.lastCumulativeVolume = null;
+      state.lastChartAt = 0;
+    }
     state.quote = quote;
     state.fetchedAt = nowMs;
     state.failures = 0;
@@ -259,6 +269,7 @@ export function createLiveQuoteService({ fetchImpl = fetch, now = Date.now,
     try {
       const response = await fetchImpl(url.toString(), {
         headers: { accept: "application/json,text/plain,*/*", referer: `${MIS_ORIGIN}/stock/`, "user-agent": "Market-Ana/1.0" },
+        signal: AbortSignal.timeout(10_000),
       });
       if (!response.ok) {
         const error = new Error(`MIS HTTP ${response.status}`);
@@ -299,6 +310,7 @@ export function createLiveQuoteService({ fetchImpl = fetch, now = Date.now,
       url.searchParams.set("_", String(now()));
       const response = await fetchImpl(url.toString(), {
         headers: { accept: "application/json,text/plain,*/*", referer: `${MIS_ORIGIN}/stock/`, "user-agent": "Market-Ana/1.0" },
+        signal: AbortSignal.timeout(10_000),
       });
       if (response.ok) state.book = parseMisBook(await response.json(), code);
     } catch { /* 五檔是附加的：MIS 也拿不到就維持上一份 */ }

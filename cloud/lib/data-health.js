@@ -243,10 +243,52 @@ export const READER_KEYS = Object.keys(READERS);
 
 // strict：測試用，任何錯誤（連表不存在）都丟出來，用來確認每一句查詢對得上真正的資料表
 export async function readHealthFacts(db, { rules = RULES, strict = false } = {}) {
+  const active = rules.filter((rule) => Boolean(READERS[rule.key]));
+  // 正式 D1 支援 batch：一次送出所有讀取（只佔 1 次 Worker subrequest，避免 15 筆逐一查詢撞到免費版 50 subrequest 上限）。
+  // 若 batch 失敗（例如選用資料表尚未遷移）則退回逐一讀取以隔離缺表。
+  if (typeof db?.batch === "function" && active.length > 1) {
+    try {
+      const captured = [];
+      const captureDb = {
+        prepare(sql) {
+          const stmt = db.prepare(sql);
+          const wrap = (bound) => ({
+            bind: (...args) => wrap(bound.bind(...args)),
+            first: async () => {
+              const idx = captured.length;
+              captured.push(bound);
+              return { __batchIndex: idx };
+            },
+          });
+          return wrap(stmt);
+        },
+      };
+      // 第一階段依序收集每個 reader 的單一 SQL statement，確保順序與 active 嚴格對齊
+      for (const rule of active) {
+        await READERS[rule.key](captureDb).catch(() => null);
+      }
+      if (captured.length === active.length) {
+        const batched = await db.batch(captured);
+        if (Array.isArray(batched) && batched.length === active.length && batched.every((entry) => Array.isArray(entry?.results))) {
+          const facts = {};
+          for (let i = 0; i < active.length; i++) {
+            const row = batched[i].results[0] ?? null;
+            const replayDb = {
+              prepare: () => ({ bind: () => ({ first: async () => row }), first: async () => row }),
+            };
+            const fact = await READERS[active[i].key](replayDb);
+            if (fact) facts[active[i].key] = fact;
+          }
+          return facts;
+        }
+      }
+    } catch {
+      // batch 失敗（例如任一選用表不存在）：退回逐一讀取，沿用原本的缺表隔離與 strict 行為
+    }
+  }
   const facts = {};
-  for (const rule of rules) {
+  for (const rule of active) {
     const reader = READERS[rule.key];
-    if (!reader) continue;
     try {
       const fact = await reader(db);
       if (fact) facts[rule.key] = fact;

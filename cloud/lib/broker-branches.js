@@ -15,7 +15,12 @@ const MAX_PAGES = 40;     // 一檔最多拿幾頁（20 萬列）；真的超過
 const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 const json = (status, body) => new Response(JSON.stringify(body), {
-  status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "private, no-store" },
+  status, headers: {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "private, no-store",
+    "x-content-type-options": "nosniff",
+    "x-robots-tag": "noindex, nofollow",
+  },
 });
 const missingTable = (error) => /no such table/i.test(String(error?.message));
 const UNAVAILABLE = { available: false };
