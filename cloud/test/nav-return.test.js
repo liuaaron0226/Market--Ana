@@ -215,6 +215,44 @@ test("同網址再開一次、瀏覽器沿用同一筆紀錄（state 還在、�
   assert.deepEqual(restored, ["chipsSection"]);
 });
 
+test("手機快速左緣滑回：子頁尚未觸發 pagehide（5 秒內）或 history.state 遺失時，仍可恢復原清單與位置", async () => {
+  const storage = tabStorage();
+  const home = openPage(HOME, { storage });
+  home.win.NavReturn.remember("cat", { save: () => "chipScreens", restore: () => {} });
+  home.win.NavReturn.remember("screens", { save: () => ({ key: "foreign_net", side: "buy", code: "2330" }), restore: () => {} });
+  home.win.scrollY = 1600;
+  await tick();
+  const homeState = home.win.history.state;
+  home.click("stock.html?code=2330");
+  home.fire("pagehide");
+
+  // 進到個股頁後立刻左緣滑回（不觸發個股頁 pagehide，模擬 iOS 快速滑回）
+  openPage(STOCK, { storage });
+  await tick();
+  const fastRestored = [];
+  const fastBack = openPage(HOME, { storage, navType: "navigate", state: homeState });
+  fastBack.win.NavReturn.remember("cat", { save: () => null, restore: (v) => fastRestored.push(["cat", v]) });
+  fastBack.win.NavReturn.remember("screens", { save: () => null, restore: (v) => fastRestored.push(["screens", v.key, v.code]) });
+  await tick();
+  await fastBack.win.NavReturn.done();
+  assert.deepEqual(fastRestored, [["cat", "chipScreens"], ["screens", "foreign_net", "2330"]]);
+  assert.equal(fastBack.win.scrollY, 1600);
+
+  // 模擬 iOS Safari / PWA 對 no-store 頁面滑回時遺失 history.state（state=null）
+  fastBack.win.NavReturn.remember("cat", { save: () => "chipScreens", restore: () => {} });
+  fastBack.click("stock.html?code=2330");
+  fastBack.fire("pagehide");
+  const stock2 = openPage(STOCK, { storage });
+  await tick();
+  stock2.fire("pagehide");
+  const lostStateRestored = [];
+  const lostBack = openPage(HOME, { storage, navType: "navigate", state: null });
+  lostBack.win.NavReturn.remember("cat", { save: () => null, restore: (v) => lostStateRestored.push(["cat", v]) });
+  await tick();
+  await lostBack.win.NavReturn.done();
+  assert.deepEqual(lostStateRestored, [["cat", "chipScreens"]]);
+});
+
 test("一般打開首頁（新的一筆）或重新整理：就算有存過的樣子也不還原", async () => {
   const storage = tabStorage();
   const home = openPage(HOME, { storage });

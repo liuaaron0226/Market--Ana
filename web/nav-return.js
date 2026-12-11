@@ -21,6 +21,7 @@
   const PENDING = 'nav-return:pending';   // 點連結那一刻記下的「從哪裡、要去哪裡」
   const SNAPS = 'nav-return:snaps';       // 每一筆歷史紀錄離開前的樣子
   const LEFT = 'nav-return:left';         // 最後離開（pagehide）的是哪一筆歷史紀錄
+  const BY_PAGE = 'nav-return:by-page';   // 每個網址最近一次存下的 navId（iPhone Safari／PWA 在 no-store 滑回時可能遺失 history.state）
   const FRESH_MS = 30_000;                // 點了之後這麼久內進到的那一頁才算（搜尋結果先記紀錄再換頁，最多 0.9 秒）
   const KEEP = 24;                        // 最多記幾筆歷史紀錄的樣子
   const WAIT_MS = 8000;                   // 一段還原最多等多久（資料讀不到就放棄那一段）
@@ -102,17 +103,37 @@
   const legacyType = perf && perf.navigation && typeof perf.navigation.type === 'number' ? perf.navigation.type : null;
 
   // 這一筆歷史紀錄的編號（存樣子用）；從本站點進來的再記來源
-  const hadId = Boolean(stateObject().navId);
+  const hereKey = pageKey(global.location.href);
+  const snapOf = id => (id ? (read(SNAPS) || {})[id] || null : null);
+  let hadId = Boolean(stateObject().navId);
   const left = read(LEFT);
   // 只看最近 5 秒：重新整理、同網址再開都是離開後馬上載入；去了沒有這一支的頁面（帳號管理、外站）再回來，中間通常更久。
   // 寧可偶爾在重新整理後多還原一次，也不要把「上一頁回來」誤判成重新整理而不還原
-  const leftSame = Boolean(hadId && left && left.id === stateObject().navId && Date.now() - left.at >= 0 && Date.now() - left.at < 5_000);
+  let leftSame = Boolean(hadId && left && left.id === stateObject().navId && Date.now() - left.at >= 0 && Date.now() - left.at < 5_000);
   const from = arrival(read(PENDING), global.location.href, Date.now(), navType);
   write(PENDING, null);
+  const fromKey = from ? pageKey(from) : (stateObject().navFrom ? pageKey(stateObject().navFrom) : '');
+  // iPhone Safari／PWA 對 no-store 頁面左緣滑回時，偶爾會把 history.state 清成 null（hadId=false）。
+  // 若確認是上一頁回來（瀏覽器說 back_forward，或剛離開的子頁來源正是這一頁），從 BY_PAGE 找回原本的 navId。
+  const cameBackFromChild = Boolean(!from && left && left.fromKey && left.fromKey === hereKey
+    && Date.now() - left.at >= 0 && Date.now() - left.at < 30_000);
+  if (!hadId && (navType === 'back_forward' || legacyType === 2 || cameBackFromChild)) {
+    const byPage = read(BY_PAGE) || {};
+    const fallback = hereKey ? byPage[hereKey] : null;
+    if (fallback && fallback.id && snapOf(fallback.id)) {
+      mark({ navId: fallback.id });
+      hadId = true;
+      leftSame = false;
+    }
+  }
   if (!hadId) mark({ navId: newId() });
   if (from) mark({ navFrom: from });
   const entryId = () => stateObject().navId || '';
-  const snapOf = id => (id ? (read(SNAPS) || {})[id] || null : null);
+  // 進到新的一頁（從站內連結點進來，例如點進個股頁）立刻更新 LEFT，
+  // 避免使用者 5 秒內就左緣滑回、子頁 pagehide 還沒寫完時被首頁誤判成 leftSame 重新整理。
+  if (from) {
+    write(LEFT, { id: entryId(), fromKey, at: Date.now() });
+  }
   const restoreOnLoad = decide({ hadId, hasSnap: Boolean(snapOf(entryId())), navType, legacyType, leftSame });
   // 診斷（手邊沒有 iPhone 可驗）：每次載入、每次整頁快取回來、每一輪還原做完各記一筆「還原了沒、依據是什麼、捲到哪」，只留最近 12 筆，
   // 只有判斷用的幾個值，沒有任何個人資料。在同一個分頁把網址結尾加上 #navdebug 再載入，這幾筆會印在畫面下方。
@@ -177,6 +198,11 @@
     const snaps = read(SNAPS) || {};
     snaps[id] = { at: Date.now(), y: Math.round(pageY()), anchor: anchorNow(), parts: saved };
     write(SNAPS, prune(snaps));
+    if (hereKey) {
+      const byPage = read(BY_PAGE) || {};
+      byPage[hereKey] = { id, at: Date.now() };
+      write(BY_PAGE, prune(byPage));
+    }
   }
 
   // 點本站的連結：記下從哪裡、要去哪裡，也先把這一頁的樣子存起來（換頁前 pagehide 會再存一次）
@@ -196,7 +222,8 @@
   // 不拿它蓋掉點連結那一刻存的。不是點連結離開的（上一頁、下一頁、手勢）才在這裡存
   global.addEventListener('pagehide', () => {
     if (Date.now() - clickSavedAt > 3000) save();
-    write(LEFT, { id: entryId(), at: Date.now() });
+    const curFrom = stateObject().navFrom ? pageKey(stateObject().navFrom) : '';
+    write(LEFT, { id: entryId(), fromKey: curFrom, at: Date.now() });
   });
 
   // ---------- 返回鍵 ----------
