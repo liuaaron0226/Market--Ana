@@ -168,7 +168,11 @@
     }
     return null;
   }
-  function anchorNow() {
+  function anchorNow(clicked) {
+    // 若使用者是點列表裡的特定項目（例如 #chipRow-2330），直接以那一列當錨點，滑回來時會精準對齊到同一列原本的畫面高度
+    if (clicked && clicked.id && clicked.offsetHeight > 0 && !clicked.closest?.('dialog, [aria-modal="true"], .panel-backdrop')) {
+      return { id: clicked.id, top: Math.round(docTop(clicked) - pageY()) };
+    }
     const point = pointed();
     let scope = null;
     for (const part of parts.values()) {
@@ -185,7 +189,7 @@
   }
 
   let clickSavedAt = 0;   // 上一次因為點站內連結而存樣子的時間
-  function save() {
+  function save(clicked = null) {
     const id = entryId();
     if (!id) return;
     const saved = {};
@@ -196,7 +200,7 @@
       } catch (error) { console.warn('[返回原處]', name, error); }
     });
     const snaps = read(SNAPS) || {};
-    snaps[id] = { at: Date.now(), y: Math.round(pageY()), anchor: anchorNow(), parts: saved };
+    snaps[id] = { at: Date.now(), y: Math.round(pageY()), anchor: anchorNow(clicked), parts: saved };
     write(SNAPS, prune(snaps));
     if (hereKey) {
       const byPage = read(BY_PAGE) || {};
@@ -215,7 +219,7 @@
     if (url.origin !== global.location.origin) return;
     if (url.pathname === global.location.pathname && url.search === global.location.search) return;   // 頁內錨點
     write(PENDING, { from: global.location.href, to: url.href, at: Date.now() });
-    save();
+    save(link);
     clickSavedAt = Date.now();
   }, true);
   // 剛點連結時存的那一份算數：pagehide 當下浮層的釘住已經放開（scroll-lock.js），在 iPhone 上這時量到的整頁位置不一定可靠，

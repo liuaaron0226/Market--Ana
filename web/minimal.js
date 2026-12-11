@@ -2646,7 +2646,10 @@
     const isEtf = item.security_type === 'ETF';
     const linkable = !isEtf || item.code === '0050';
     const link = el(linkable ? 'a' : 'div', linkable ? '' : 'screen-static');
-    if (linkable) link.href = `stock.html?code=${encodeURIComponent(item.code)}`;
+    if (linkable) {
+      link.href = `stock.html?code=${encodeURIComponent(item.code)}`;
+      link.id = `chipRow-${item.code}`;
+    }
     link.dataset.code = item.code;
     const title = el('strong', '', `${item.code} ${item.name || ''}`);
     if (isEtf) title.append(el('span', 'screen-flag screen-etf', 'ETF'));
@@ -2734,15 +2737,17 @@
   }
 
   // 返回原處（nav-return.js，本人 2026-11-24）：從名單點進個股、按返回回來時，照原本的排行、天數、買賣超、只看流入、展開到幾名再讀一次；
-  // 同時等頁面上半部的大盤總覽畫完（MinimalApp.ready）才結束捲動對齊，避免上方區塊晚載入把籌碼選股往下推回頁首。
+  // 同時等頁面上半部的大盤總覽畫完（MinimalApp.ready）才結束捲動對齊，避免上方區塊晚載入把籌碼選股往下推。
   let catalogDone = null;
   let restoredTab = false;
   let lastClickedCode = '';
   const catalogReady = new Promise(resolve => { catalogDone = resolve; });
-  chip.list.addEventListener('click', event => {
+  const recordClicked = event => {
     const link = event.target.closest && event.target.closest('a[data-code]');
     if (link) lastClickedCode = link.dataset.code || '';
-  }, true);
+  };
+  chip.list.addEventListener('pointerdown', recordClicked, true);
+  chip.list.addEventListener('click', recordClicked, true);
   window.NavReturn?.remember('screens', {
     save: () => (view.catalog && view.key ? {
       key: view.key, days: view.days, side: view.side, inflow: view.inflow, expanded: view.expanded, code: lastClickedCode || undefined,
@@ -2757,14 +2762,8 @@
       view.inflow = Boolean(saved.inflow && tab.inflow_filter);
       view.days = tab.kind === 'rank' && (tab.day_options || []).includes(saved.days) ? saved.days : 1;
       await selectTab(tab.key, Boolean(saved.expanded));
-      // 等首頁上半部大盤總覽與盤勢解讀畫完，確保 nav-return 對齊 #chipScreens 時高度已穩定
+      // 等首頁上半部大盤總覽畫完，讓 nav-return 的錨點對齊（#chipRow-<code>）在最終版面高度上鎖定精確捲動位置
       await window.NavReturn.until(() => Boolean(window.MinimalApp && window.MinimalApp.ready), 6000);
-      if (saved.code && window.NavReturn.still()) {
-        const target = chip.list.querySelector(`a[data-code="${CSS.escape(saved.code)}"]`);
-        if (target && typeof target.scrollIntoView === 'function') {
-          target.scrollIntoView({ block: 'center', behavior: 'instant' });
-        }
-      }
     },
   });
 
