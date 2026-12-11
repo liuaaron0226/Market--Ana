@@ -78,7 +78,11 @@
   }
   const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
   const stateObject = () => (global.history.state && typeof global.history.state === 'object' ? global.history.state : {});
+  let currentNavId = '';
+  let currentNavFrom = '';
   function mark(fields) {
+    if (fields && fields.navId) currentNavId = fields.navId;
+    if (fields && fields.navFrom) currentNavFrom = fields.navFrom;
     try { global.history.replaceState({ ...stateObject(), ...fields }, ''); } catch (_) { /* 沒有歷史紀錄可寫：照舊 */ }
   }
 
@@ -127,8 +131,12 @@
     }
   }
   if (!hadId) mark({ navId: newId() });
+  else currentNavId = stateObject().navId || '';
   if (from) mark({ navFrom: from });
-  const entryId = () => stateObject().navId || '';
+  else currentNavFrom = stateObject().navFrom || '';
+  // WebKit（iPhone Safari／PWA）在 history.back() 觸發 pagehide 當下，history.state 可能已先切換成「上一頁」的 state；
+  // 改讀本頁載入時記住的 currentNavId，避免子頁 pagehide 把上一頁的 navId 寫進 LEFT 造成誤判 leftSame。
+  const entryId = () => currentNavId || stateObject().navId || '';
   // 進到新的一頁（從站內連結點進來，例如點進個股頁）立刻更新 LEFT，
   // 避免使用者 5 秒內就左緣滑回、子頁 pagehide 還沒寫完時被首頁誤判成 leftSame 重新整理。
   if (from) {
@@ -226,7 +234,7 @@
   // 不拿它蓋掉點連結那一刻存的。不是點連結離開的（上一頁、下一頁、手勢）才在這裡存
   global.addEventListener('pagehide', () => {
     if (Date.now() - clickSavedAt > 3000) save();
-    const curFrom = stateObject().navFrom ? pageKey(stateObject().navFrom) : '';
+    const curFrom = currentNavFrom ? pageKey(currentNavFrom) : '';
     write(LEFT, { id: entryId(), fromKey: curFrom, at: Date.now() });
   });
 
@@ -247,7 +255,9 @@
   }
 
   function push(url) {
-    global.history.pushState({ navId: newId(), navFrom: global.location.href }, '', url);
+    currentNavId = newId();
+    currentNavFrom = global.location.href;
+    global.history.pushState({ navId: currentNavId, navFrom: currentNavFrom }, '', url);
   }
 
   // 等到 test() 成立（資料畫好）；逾時回 false

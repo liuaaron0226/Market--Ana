@@ -253,6 +253,31 @@ test("手機快速左緣滑回：子頁尚未觸發 pagehide（5 秒內）或 hi
   assert.deepEqual(lostStateRestored, [["cat", "chipScreens"]]);
 });
 
+test("WebKit（iPhone Safari／PWA）在 history.back() 觸發子頁 pagehide 前先切換 history.state，不得把首頁 navId 寫進 LEFT", async () => {
+  const storage = tabStorage();
+  const home = openPage(HOME, { storage });
+  home.win.NavReturn.remember("cat", { save: () => "chipScreens", restore: () => {} });
+  home.win.scrollY = 1800;
+  await tick();
+  const homeState = home.win.history.state;
+  home.click("stock.html?code=2618");
+  home.fire("pagehide");
+
+  const stock = openPage(STOCK, { storage });
+  await tick();
+  // 模擬 WebKit：子頁 pagehide 觸發前，window.history.state 已被切換回上一頁（首頁）的 state
+  stock.win.history.state = homeState;
+  stock.fire("pagehide");
+
+  const restored = [];
+  const back = openPage(HOME, { storage, navType: "back_forward", legacy: 2, state: homeState });
+  back.win.NavReturn.remember("cat", { save: () => null, restore: (v) => restored.push(v) });
+  await tick();
+  await back.win.NavReturn.done();
+  assert.deepEqual(restored, ["chipScreens"]);
+  assert.equal(back.win.scrollY, 1800);
+});
+
 test("一般打開首頁（新的一筆）或重新整理：就算有存過的樣子也不還原", async () => {
   const storage = tabStorage();
   const home = openPage(HOME, { storage });
