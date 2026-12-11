@@ -106,6 +106,9 @@ jobs:
         with:
           node-version: "22"
 
+      - name: 安裝前端打包工具（esbuild）
+        run: npm --prefix cloud ci --no-audit --no-fund
+
       - name: 安裝相依
         run: python -m pip install -r requirements-daily.txt
 

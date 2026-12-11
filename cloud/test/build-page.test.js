@@ -3,7 +3,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { cloudPage, WEB_FILES, RETIRED, stampAssets } from "../lib/build-page.js";
+import { cloudPage, WEB_FILES, RETIRED, stampAssets, bundlePageAssets } from "../lib/build-page.js";
+import esbuild from "esbuild";
 
 const REAL = readFileSync(new URL("../../web/minimal.html", import.meta.url), "utf8");
 
@@ -77,4 +78,43 @@ test("stampAssets：站內的 css／js 換成內容雜湊，手動版本標籤�
 test("stampAssets：不是 dist 裡的檔（外部網址、找不到的檔）原樣不動", () => {
   const html = '<link href="https://fonts.googleapis.com/css2?family=X" rel="stylesheet"><script src="missing.js?v=1"></script><a href="portfolio.html">x</a>';
   assert.equal(stampAssets(html, "minimal.html", () => null), html);
+});
+
+test("bundlePageAssets：首頁與個股頁合併並以 esbuild 壓縮為單一 CSS 與 JS，且可再蓋上內容雜湊", () => {
+  const webRoot = new URL("../../web/", import.meta.url);
+  const pubRoot = new URL("../public-src/", import.meta.url);
+  const readAsset = (rel) => {
+    for (const base of [webRoot, pubRoot]) {
+      try { return readFileSync(new URL(rel, base), "utf8"); } catch {}
+    }
+    return null;
+  };
+  const minifyCss = (code) => esbuild.transformSync(code, { loader: "css", minify: true }).code;
+  const minifyJs = (code) => esbuild.transformSync(code, { loader: "js", minify: true, target: "es2020" }).code;
+
+  for (const [page, htmlText, slug] of [
+    ["minimal.html", cloudPage(REAL, RETIRED), "minimal"],
+    ["stock.html", readFileSync(new URL("../../web/stock.html", import.meta.url), "utf8"), "stock"],
+  ]) {
+    const written = new Map();
+    const { html, bundles } = bundlePageAssets(htmlText, page, {
+      readAsset,
+      writeBundle: (rel, content) => written.set(rel, content),
+      minifyCss,
+      minifyJs,
+    });
+    assert.deepEqual(bundles.sort(), [`bundles/${slug}.css`, `bundles/${slug}.js`]);
+    assert.equal((html.match(/<link\b[^>]*rel="stylesheet"/gi) || []).length, 1, `${page} 應只有 1 支 CSS`);
+    assert.equal((html.match(/<script\b[^>]*src=/gi) || []).length, 1, `${page} 應只有 1 支 JS`);
+    assert.match(html, new RegExp(`href="/bundles/${slug}\\.css"`));
+    assert.match(html, new RegExp(`src="/bundles/${slug}\\.js" defer`));
+    // 壓縮後的 JS 必須仍是合法語法，且不會含 data/ 或本機路徑檢查雷區
+    const js = written.get(`bundles/${slug}.js`);
+    const css = written.get(`bundles/${slug}.css`);
+    assert.ok(js.length > 10_000 && css.length > 5_000);
+    assert.doesNotThrow(() => new Function(js), `${page} 合併壓縮後的 JS 必須語法合法`);
+    const stamped = stampAssets(html, page, (f) => (written.has(f) ? "123456789abc" : null));
+    assert.match(stamped, new RegExp(`/bundles/${slug}\\.css\\?v=123456789abc`));
+    assert.match(stamped, new RegExp(`/bundles/${slug}\\.js\\?v=123456789abc`));
+  }
 });

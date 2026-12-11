@@ -100,6 +100,76 @@ export function cloudPage(html, retired = RETIRED) {
   return page;
 }
 
+// 前端打包合併（2026-12-11）：將主要頁面的多支零散 CSS／JS 合併壓縮成單一 bundle（例如 minimal.html 58 支 → 2 支），
+// 保留原本的載入順序；不影響 /apply、/admin、/gemini 等獨立小頁。
+export const BUNDLE_PAGE_SLUGS = {
+  "minimal.html": "minimal",
+  "index.html": "minimal",
+  "stock.html": "stock",
+  "portfolio.html": "portfolio",
+  "chain-map.html": "chain-map",
+  "chain-roster.html": "chain-roster",
+};
+
+const CSS_LINK_RE = /[ \t]*<link\b[^>]*rel="stylesheet"[^>]*href="([^"?#:]+\.css)(?:\?[^"#]*)?"[^>]*>\r?\n?/gi;
+const CLASSIC_SCRIPT_RE = /[ \t]*<script\b(?![^>]*\btype="module")[^>]*src="([^"?#:]+\.js)(?:\?[^"#]*)?"[^>]*><\/script>\r?\n?/gi;
+
+export function bundlePageAssets(html, page, { readAsset, writeBundle, minifyCss = (s) => s, minifyJs = (s) => s }) {
+  const slug = BUNDLE_PAGE_SLUGS[page];
+  if (!slug) return { html, bundles: [] };
+  const dir = page.includes("/") ? page.slice(0, page.lastIndexOf("/") + 1) : "";
+  const resolve = (file) => (file.startsWith("/") ? file.slice(1) : dir + file);
+  const bundles = [];
+  let out = html;
+
+  // 1. 合併 CSS
+  const cssParts = [];
+  let firstCssReplaced = false;
+  const cssCandidate = out.replace(CSS_LINK_RE, (whole, file) => {
+    const content = readAsset(resolve(file));
+    if (content === null || content === undefined) return whole;
+    cssParts.push(`/* ${resolve(file)} */\n${content}`);
+    if (!firstCssReplaced) {
+      firstCssReplaced = true;
+      return `  <link rel="stylesheet" href="/bundles/${slug}.css">\n`;
+    }
+    return "";
+  });
+  if (cssParts.length > 1) {
+    const bundledCss = minifyCss(cssParts.join("\n"));
+    const bundlePath = `bundles/${slug}.css`;
+    writeBundle(bundlePath, bundledCss);
+    bundles.push(bundlePath);
+    out = cssCandidate;
+  }
+
+  // 2. 合併 JS（依原本 HTML 出現順序串接，在最後一支 script 的位置以單一 defer script 載入）
+  const jsMatches = [];
+  for (const match of out.matchAll(CLASSIC_SCRIPT_RE)) {
+    const rel = resolve(match[1]);
+    const content = readAsset(rel);
+    if (content === null || content === undefined) continue;
+    jsMatches.push({ whole: match[0], rel, content });
+  }
+  if (jsMatches.length > 1) {
+    const bundledJs = minifyJs(jsMatches.map((m) => `/* ${m.rel} */\n${m.content}`).join("\n;\n"));
+    const bundlePath = `bundles/${slug}.js`;
+    writeBundle(bundlePath, bundledJs);
+    bundles.push(bundlePath);
+    let idx = 0;
+    const last = jsMatches.length - 1;
+    out = out.replace(CLASSIC_SCRIPT_RE, (whole, file) => {
+      const content = readAsset(resolve(file));
+      if (content === null || content === undefined) return whole;
+      const isLast = idx === last;
+      idx += 1;
+      return isLast ? `  <script src="/bundles/${slug}.js" defer></script>\n` : "";
+    });
+  }
+
+  return { html: out, bundles };
+}
+
 // 換頁速度（本人 2026-11-20「從主要切換到自選股會卡頓」）：頁面引用的 css／js 一律改帶「內容雜湊」當版本（?v=12 碼）。
 // 檔案內容一變雜湊就變，瀏覽器才可以放心把舊的留著不重抓（閘門只對雜湊對得上的回應開快取，見 gate.js 的 cacheHashedAsset）。
 // 原本手動換的版本標籤（?v=20261120-desk71 之類）在本機照舊有用；上雲時由這裡蓋掉，忘了換標籤也不會讓人拿到舊檔。

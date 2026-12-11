@@ -51,6 +51,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - name: 安裝前端建置相依
+        run: npm --prefix cloud ci --no-audit --no-fund
       - name: 排程程式（cron-trigger）
         run: node --test cron-trigger/*.test.js
       - name: 網站程式（cloud/test 全部）

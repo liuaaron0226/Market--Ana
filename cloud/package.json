@@ -4,5 +4,8 @@
   "type": "module",
   "scripts": {
     "test": "node --test --no-warnings \"test/**/*.test.js\""
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
   }
 }

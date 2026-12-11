@@ -10,7 +10,12 @@ import { dataStatusModuleText, validateDataStatus } from "./lib/build-status.js"
 import { compareModuleText, validateComparePack } from "./lib/build-compare.js";
 import { chainMapModuleText } from "./lib/chain-map-definition.js";
 
-import { cloudPage, stampAssets, WEB_FILES, RETIRED } from "./lib/build-page.js";
+import { cloudPage, stampAssets, bundlePageAssets, BUNDLE_PAGE_SLUGS, WEB_FILES, RETIRED } from "./lib/build-page.js";
+
+let esbuild = null;
+try { esbuild = await import("esbuild"); } catch { /* 未安裝 esbuild 時仍執行合併，不中斷本機預覽 */ }
+const minifyCss = (code) => (esbuild ? esbuild.transformSync(code, { loader: "css", minify: true }).code : code);
+const minifyJs = (code) => (esbuild ? esbuild.transformSync(code, { loader: "js", minify: true, target: "es2020" }).code : code);
 
 const root = new URL("./", import.meta.url);
 const web = new URL("../web/", import.meta.url);
@@ -118,8 +123,31 @@ writeFileSync(new URL("functions/_data-status.js", root), dataStatusModuleText(d
 const chainDefinition = JSON.parse(readFileSync(new URL("../seeds/ai-chain-map.json", root), "utf8"));
 writeFileSync(new URL("functions/_chain-map.js", root), chainMapModuleText(chainDefinition));
 
+// 合併並壓縮主要頁面的 CSS／JS（minimal、stock、portfolio、chain-map、chain-roster），大幅減少請求數與傳輸量。
+const bundleDir = new URL("bundles/", dist);
+mkdirSync(bundleDir, { recursive: true });
+const writtenBundles = new Set();
+const readDistAsset = (rel) => {
+  try { return readFileSync(new URL(rel, dist), "utf8"); } catch { return null; }
+};
+const writeDistBundle = (rel, content) => {
+  if (!writtenBundles.has(rel)) {
+    writeFileSync(new URL(rel, dist), content);
+    writtenBundles.add(rel);
+  }
+};
+for (const page of Object.keys(BUNDLE_PAGE_SLUGS)) {
+  const pageUrl = new URL(page, dist);
+  let html;
+  try { html = readFileSync(pageUrl, "utf8"); } catch { continue; }
+  const { html: bundledHtml } = bundlePageAssets(html, page, {
+    readAsset: readDistAsset, writeBundle: writeDistBundle, minifyCss, minifyJs,
+  });
+  writeFileSync(pageUrl, bundledHtml);
+}
+
 // 部署前掃描：dist 只能有允許的檔，且不得含資料或本機路徑。
-const ALLOWED = new Set([...WEB_FILES, "index.html", "_headers", "_routes.json", "market-data-cloud.js",
+const ALLOWED = new Set([...WEB_FILES, ...writtenBundles, "index.html", "_headers", "_routes.json", "market-data-cloud.js",
   "apply/index.html", "apply/apply.js", "apply/account.css", "admin/index.html", "admin/admin.js", "admin/account.css",
   "gemini/index.html", "gemini/gemini.js", "gemini/account.css"]);
 const listed = [];
