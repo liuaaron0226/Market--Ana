@@ -195,9 +195,15 @@ export function liveChartsVisible(env, isOwner) {
 }
 
 // env 沒給時，事實區塊與五塊對其他人一律是關（寧可少給，不可多給）。
+// V2 is owner-only during parallel validation. No public rollout mode yet.
+export function researchDeskVisible(env, isOwner) {
+  return isOwner === true && env?.MARKET_ANA_RESEARCH_V2 === 'owner';
+}
+
 export function policyForViewer(policy, isOwner, env = {}) {
   if (isOwner) return policy;
   const features = { ...policy.features };
+  delete features.research_desk_v2;
   for (const name of HIDDEN_FROM_OTHERS) features[name] = false;
   features.stock_facts_v1 = stockFactsVisible(env, false);
   features.stock_signals_v1 = stockSignalsVisible(env, false);
@@ -257,6 +263,7 @@ export function releasePolicy(env = {}) {
       broker_branches_v1: brokerBranchesMode(env) !== "off",
       // AI 產業鏈資金版圖：這裡是站主看到的值；其他人看到的值由 policyForViewer 依狀態決定。
       chain_map_v1: chainMapMode(env) !== "off",
+      ...(researchDeskVisible(env, true) ? { research_desk_v2: true } : {}),
       // 海外大盤的分時：這裡是站主看到的值；其他人看到的值由 policyForViewer 依狀態決定。
       index_intraday_v1: indexIntradayMode(env) !== "off",
     },

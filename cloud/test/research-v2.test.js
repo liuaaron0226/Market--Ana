@@ -1,0 +1,164 @@
+import { before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { handle } from '../lib/gate.js';
+import { WEB_FILES } from '../lib/build-page.js';
+import { fakeD1, makeIssuer, claims, fetchJwks, TEAM, MAIN_AUD, OWNER } from './helpers.js';
+
+const friend = 'viewer@example.test';
+let deps, env;
+const tokens = new Map();
+before(async () => {
+  const issuer = await makeIssuer();
+  for (const name of [OWNER, friend]) tokens.set(name, await issuer.sign(claims(name)));
+  env = { DB: fakeD1(), TEAM_DOMAIN: TEAM, MAIN_AUD, OWNER_EMAIL: OWNER };
+  await env.DB.prepare('INSERT INTO users (email, nickname, status, applied_at) VALUES (?, ?, ?, ?)').bind(friend, 'n', 'approved', '2026-11-07T00:00:00Z').run();
+  deps = { fetchImpl: fetchJwks(issuer.jwks) };
+});
+function visit(path, user, mode, extra = {}) {
+  const headers = user ? {'cf-access-jwt-assertion': tokens.get(user)} : {};
+  if (extra.cookie) headers.cookie = extra.cookie;
+  const request = new Request(`https://example.test${path}`, {headers});
+  return handle(request, {...env, MARKET_ANA_RESEARCH_V2: mode, ...extra}, () => new Response('static'), deps);
+}
+
+test('V1 remains available; V2 defaults off and cannot be widened to all', async () => {
+  for (const mode of [undefined, 'off', 'owner', 'all', 'true']) {
+    for (const user of [OWNER, friend]) {
+      assert.equal(await (await visit('/', user, mode)).text(), 'static');
+      const allowed = user === OWNER && mode === 'owner';
+      for (const path of ['/v2/', '/v2/index.html', '/v2/app.js?v=1', '/v2/replay/', '/v2/replay/app.js', '/v2/style.css']) {
+        const result = await visit(path, user, mode);
+        assert.equal(result.status, allowed ? 200 : 404, `${path} ${mode}`);
+        if (allowed) assert.match(result.headers.get('cache-control'), /no-store/);
+      }
+      const {features} = await (await visit('/api/features', user, mode)).json();
+      assert.equal(Boolean(features.research_desk_v2), allowed);
+    }
+  }
+});
+test('V2 routes require the normal authentication and keep a canonical entry', async () => {
+  for (const path of ['/v2', '/v2/', '/api/research-desk/replay']) assert.equal((await visit(path,null,'owner')).status,401);
+  assert.equal((await visit('/v2',friend,'owner')).status,404);
+  const redirect = await visit('/v2', OWNER, 'owner');
+  assert.equal(redirect.status,302);
+  assert.equal(redirect.headers.get('location'),'/v2/');
+  assert.equal((await visit('/v2/replay',OWNER,'owner')).headers.get('location'),'/v2/replay/');
+});
+test('non-canonical V2 page spellings never fall through to general static assets', async () => {
+  for (const path of ['/%76%32/app.js','/v2%2freplay/','//v2/index.html','/V2/style.css','/v2.html']) {
+    for (const user of [OWNER,friend]) assert.equal((await visit(path,user,'off')).status,404,path);
+    assert.equal((await visit(path,friend,'owner')).status,404,path);
+  }
+});
+
+test('preferred V2 entry requires the owner and a bare homepage, never credentials alone', async () => {
+  const prefs={cookie:'other=0; market-entry=v2'};
+  const redirect=await visit('/', OWNER, 'owner', prefs);
+  assert.equal(redirect.status,302);
+  assert.equal(redirect.headers.get('location'),'/v2/');
+  assert.match(redirect.headers.get('cache-control'),/no-store/);
+  assert.equal((await visit('/',null,'owner',prefs)).status,401);
+  for (const [path,user,mode] of [['/',friend,'owner'],['/',OWNER,'off'],['/?classic=1',OWNER,'owner'],['/?q=abc',OWNER,'owner'],['/minimal.html',OWNER,'owner']]) {
+    assert.equal((await visit(path,user,mode,prefs)).status,200);
+  }
+});
+
+test('replay is a private pinned object and fails closed on missing or altered content', async () => {
+  let reads=0;
+  const path='/api/research-desk/replay';
+  const STATE={get:async key=>{
+    reads++;
+    assert.match(key,/^research-desk\/replay\/[0-9a-f]{64}\.json$/);
+    return {size:2,arrayBuffer:async()=>new TextEncoder().encode('{}').buffer};
+  }};
+  for (const [user,mode] of [[friend,'owner'],[OWNER,'off']]) {
+    assert.equal((await visit(path,user,mode,{STATE})).status,404);
+  }
+  assert.equal(reads,0);
+  assert.equal((await visit(path,OWNER,'owner')).status,503);
+  assert.equal((await visit(path,OWNER,'owner',{STATE:{get:async()=>null}})).status,503);
+  const response=await visit(path,OWNER,'owner',{STATE});
+  assert.equal(reads,1);
+  assert.equal(response.status,503);
+  assert.match(response.headers.get('cache-control'),/no-store/);
+});
+
+test('daily research is owner-only and isolates mismatched prices, dates and future NAV', async () => {
+  const path='/api/research-desk/daily', day='2026-11-09';
+  for (const [user,mode,status] of [[null,'owner',401],[friend,'owner',404],[OWNER,'off',404],[OWNER,'owner',503]]) {
+    assert.equal((await visit(path,user,mode)).status,status);
+  }
+  const market={day,index_close:100,groups:{day:{items:[]}}};
+  const nav={day:'2026-10-31',frequency:'monthly',ranks:{},fetched_at:'2026-11-09T00:00:00Z'};
+  const research={schema:'research-daily/v1',day,market,nav};
+  deps.screensPack={schema:'market-screens-pack/v1',data_date:day,research};
+  deps.marketPack={overview:{analysis:{meta:{cutoff_date:day},daily:[{date:day,close:100}]}}};
+  try {
+    const res=await visit(path,OWNER,'owner');
+    assert.match(res.headers.get('cache-control'),/no-store/);
+    assert.deepEqual(await res.json(),research);
+    market.index_close=101;
+    assert.equal((await (await visit(path,OWNER,'owner')).json()).market,null);
+    nav.fetched_at='2026-11-09T16:00:00Z';
+    assert.equal((await (await visit(path,OWNER,'owner')).json()).nav,null);
+    deps.marketPack.overview.analysis.meta.cutoff_date='2026-11-06';
+    assert.equal((await visit(path,OWNER,'owner')).status,503);
+  } finally {
+    delete deps.screensPack; delete deps.marketPack;
+  }
+});
+
+test('NAV uses Taipei calendar boundaries without hiding a good same-day stock pack', async () => {
+  const day='2027-01-04', market={day,index_close:100};
+  const nav={day:'2026-11-30',frequency:'monthly',fetched_at:'2026-12-14T15:38:33Z'};
+  const research={schema:'research-daily/v1',day,market,nav};
+  deps.screensPack={schema:'market-screens-pack/v1',data_date:day,research};
+  deps.marketPack={overview:{analysis:{meta:{cutoff_date:day},daily:[{date:day,close:100}]}}};
+  async function check(expected) {
+    const data=await (await visit('/api/research-desk/daily',OWNER,'owner')).json();
+    assert.deepEqual(data.market,market);
+    assert.deepEqual(data.nav,expected);
+  }
+  try {
+    await check(null);
+    nav.fetched_at='2027-01-02T10:00:00+08:00';
+    await check(null);
+    nav.day='2026-12-31';
+    nav.fetched_at='2026-12-31T16:00:00Z';
+    await check(nav);
+    for(const time of ['2026-12-31T15:59:59Z','2027-01-04T16:00:00Z','2027-01-03T12:00:00']) {
+      nav.fetched_at=time;
+      await check(null);
+    }
+    Object.assign(nav,{day,frequency:'daily',fetched_at:'2027-01-03T16:00:00Z'});
+    await check(nav);
+  } finally {
+    delete deps.screensPack; delete deps.marketPack;
+  }
+});
+
+test('V2 stock page reuses the original research book, not the classic template', async () => {
+  const { researchStockPage } = await import('../lib/build-page.js');
+  const html=readFileSync(new URL('../../web/v2/replay/index.html',import.meta.url),'utf8');
+  const page=researchStockPage(html);
+  assert.match(page,/id="book"/);
+  assert.match(page,/id="quickFacts"/);
+  assert.match(page,/href="\/v2\/replay\/style.css"/);
+  assert.match(page,/src="\/v2\/replay\/app.js"/);
+  assert.doesNotMatch(page,/<iframe|bundles\/stock|href="minimal.html"/);
+  for (const path of ['/v2/stock','/v2/stock.html']) {
+    for (const [user,mode,status] of [[null,'owner',401],[friend,'owner',404],[OWNER,'off',404],[OWNER,'owner',200]]) {
+      assert.equal((await visit(path+'?code=2330',user,mode)).status,status);
+    }
+  }
+});
+
+test('the deploy allowlist contains only V2 code and no archived data', () => {
+  for (const file of ['v2/index.html','v2/style.css','v2/app.js']) assert.ok(WEB_FILES.includes(file),file);
+  for (const file of WEB_FILES.filter(x=>x.startsWith('v2/'))) {
+    assert.match(file,/\.(html|js|css)$/);
+    const source=readFileSync(new URL('../../web/'+file,import.meta.url),'utf8');
+    assert.doesNotMatch(source,/const (?:BOOK|FLOWS|PACK|FOCUS|LEVELS)\s*=\s*\{|[A-Z]:[\\/]Users[\\/]/);
+  }
+});

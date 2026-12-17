@@ -1,0 +1,1017 @@
+(() => {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const status = message => { $('status').textContent = message; };
+  const read = async path => {
+    const response = await fetch(path, { credentials: 'same-origin', cache: 'no-store', redirect: 'error', headers: { Accept: 'application/json' } });
+    if (!response.ok) throw Object.assign(new Error('資料未就緒'), {status:response.status});
+    return response.json();
+  };
+  const sections={atlas:'AI 產業鏈',ideas:'探索機會',market:'市場環境',portfolio:'我的持股',settings:'設定'};
+  let enabled=false,notifyEnabled=false;
+  function savePreference() {
+    try {
+      window.researchVersion.select($('start').value);
+      $('preference').textContent = '已在此瀏覽器設定。';
+    } catch (_) {
+      $('preference').textContent = '此瀏覽器無法保存偏好，仍可手動切換。';
+    }
+  }
+  async function init() {
+    try {
+      const { features } = await read('/api/features');
+      if (features?.research_desk_v2 !== true) throw new Error();
+      if (location.hash && !Object.hasOwn(sections,location.hash.slice(1))) {
+        location.replace('/?classic=1' + location.hash);
+        return;
+      }
+      enabled = true;
+      notifyEnabled=features.watchlist_watch_v1===true;
+      try {
+        $('start').value = window.researchVersion.enter();
+      } catch (_) { $('preference').textContent = '無法記住版本，仍可手動切換。'; }
+      $('start').onchange = savePreference;
+      $('refresh').hidden = false;
+      status('');
+      await render();
+    } catch (_) {
+      status('目前無法開啟研究台，請由經典版重新確認登入。');
+    }
+  }
+  const num = (n,d=2) => Number.isFinite(n) ? n.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d}) : '—';
+  const sign = n => n>0 ? '+' : n<0 ? '-' : '';
+  const pct = n => Number.isFinite(n) ? `${n>0?'+':''}${num(n)}%` : '—';
+  const mean = a => a.reduce((sum,n)=>sum+n,0)/a.length;
+  const date = d => typeof d==='string' && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : '';
+  function el(tag,text,cls) {
+    const node=document.createElement(tag);
+    if (text!=null) node.textContent=text;
+    if (cls) node.className=cls;
+    return node;
+  }
+  function priceFigure(history, stock=null, market=null) {
+    const series=history.slice(-20),last=series.at(-1),end=series.length-1;
+    const chart=el('figure',null,'priceFigure');
+    if(!last) return chart;
+    const lines=[5,20].map(n=>{
+      const supplied=stock?.[`ma${n}line`];
+      if(supplied?.length===series.length && supplied.every(Number.isFinite)) return supplied;
+      return series.map((_,i)=>{
+        const stop=history.length-end+i;
+        return stop<n?null:mean(history.slice(stop-n,stop).map(d=>d.value));
+      });
+    });
+    if (stock && Number.isFinite(stock.ma5)) lines[0][end]=stock.ma5;
+    const values=series.map(r=>r.value),prev=values.slice(-6,-1);
+    const levels=stock?[['壓力',stock.resistance],['支撐',stock.support]]:
+      prev.length===5?[['前高',Math.max(...prev)],['前低',Math.min(...prev)]]:[];
+    const zones=stock?.heavy_zones||market?.zones||[];
+    const valid=zones.filter(z=>Number.isFinite(z.low)&&Number.isFinite(z.high)&&z.high>=z.low);
+    const label=stock?'爆量區':'大量成交額區';
+    const dense=stock?window.researchPeriod.density(series.map((r,i)=>({close:r.value,volume:stock.volumes?.[i]}))):market?.density;
+    const map=el('div',null,'priceCanvas');
+    const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+    svg.setAttribute('viewBox','0 0 350 215');svg.setAttribute('role','img');
+    svg.setAttribute('aria-label',`${series[0].date} 至 ${last.date} 收盤及均線`);
+    function mark(tag,attrs,text) {
+      const n=document.createElementNS(svg.namespaceURI,tag);
+      for(const [k,v] of Object.entries(attrs)) n.setAttribute(k,v);
+      if(text!=null)n.textContent=text;
+      svg.append(n);return n;
+    }
+    const rows=[['收盤',last.value],['五日線',lines[0][end]],['月線',lines[1][end]],...levels].map(([name,v],i)=>({name,v,i})).filter(r=>Number.isFinite(r.v));
+    const domain=[...values,...lines.flat().filter(Number.isFinite),...rows.map(r=>r.v)];
+    const bottom=Math.min(...domain),top=Math.max(...domain),range=top-bottom;
+    const x=i=>6+218*i/Math.max(1,end),y=v=>range?18+154*(top-v)/range:95;
+    for(const n of [18,95,172]) mark('path',{d:`M6 ${n}H224`,stroke:'var(--rule)','stroke-dasharray':'3 4'});
+    if(dense && dense.low<=top && dense.high>=bottom){
+      const a=y(Math.min(dense.high,top)),b=y(Math.max(dense.low,bottom));
+      mark('rect',{x:6,y:a,width:218,height:Math.max(3,b-a),rx:3,fill:'#cf9226',opacity:.27,'data-density':''});
+      mark('path',{d:`M6 ${a}H224 M6 ${b}H224`,stroke:'#a46a10',opacity:.64,'stroke-dasharray':'2 4'});
+    }
+    const visible=valid.filter(z=>z.low<=top&&z.high>=bottom);
+    for(const z of visible) {
+      const upper=y(Math.min(top,z.high)),lower=y(Math.max(bottom,z.low));
+      mark('rect',{x:6,y:upper,width:218,height:Math.max(3,lower-upper),rx:3,fill:'#d78b21',opacity:.22});
+    }
+    const hues=['var(--ink)','#2562a1','#725796','var(--up)','var(--down)'];
+    for(const {i,v} of rows.filter(r=>r.i>2)) mark('path',{d:`M6 ${y(v)}H225`,stroke:hues[i],'stroke-width':1.2,'stroke-dasharray':'4 4'});
+    [values,...lines].forEach((points,i)=>{
+      const coords=points.flatMap((v,j)=>Number.isFinite(v)?[`${x(j)},${y(v)}`]:[]);
+      if(coords.length<2)return;
+      const line=mark('polyline',{points:coords.join(' '),fill:'none',stroke:hues[i],'stroke-width':i?1.8:2.55,'stroke-linejoin':'round','stroke-linecap':'round'});
+      if(i)line.dataset.average=i===1?'5':'20';
+    });
+    rows.sort((a,b)=>b.v-a.v);
+    let edge=-20;
+    for(const r of rows){r.y=Math.max(y(r.v),edge+30);edge=r.y;}
+    edge=211;
+    for(const r of [...rows].reverse()){r.y=Math.min(edge-30,r.y);edge=r.y;}
+    for(const {name,v,i,y:rowY} of rows){
+      mark('circle',{cx:224,cy:y(v),r:i?2.5:3.5,fill:hues[i]});
+      mark('path',{d:`M224 ${y(v)}H229L239 ${rowY}H243`,fill:'none',stroke:hues[i],opacity:.65});
+      mark('text',{x:246,y:rowY+4,fill:hues[i],'font-size':12,'font-weight':600},name);
+      mark('text',{x:348,y:rowY+4,'text-anchor':'end',fill:'var(--ink)','font-size':12.5,'font-weight':650},num(v,v>=10000?0:2));
+    }
+    for(const j of new Set([0,Math.floor(end/2),end]))mark('text',{x:x(j),y:204,'text-anchor':j===0?'start':j===end?'end':'middle',fill:'var(--dim)','font-size':12},series[j].date.slice(5).replace('-','/'));
+    const cursor=mark('path',{stroke:'var(--copper)','stroke-dasharray':'3 2',fill:'none'});
+    const dot=mark('circle',{r:0,fill:'var(--amber)',stroke:'var(--ink)'});
+    const hint=el('output');hint.hidden=true;
+    function point(e){
+      const rect=svg.getBoundingClientRect();
+      const j=Math.min(end,Math.max(0,Math.round(((e.clientX-rect.left)*350/rect.width-6)*end/218)));
+      const r=series[j];
+      cursor.setAttribute('d',`M${x(j)} 10V182`);
+      dot.setAttribute('cx',x(j));dot.setAttribute('cy',y(r.value));dot.setAttribute('r',4);
+      hint.hidden=false;hint.textContent=`${r.date.slice(5)}　收盤 ${num(r.value)}`;
+      hint.style.bottom=y(r.value)>95?'auto':'16%';hint.style.top=y(r.value)>95?'4%':'auto';
+    }
+    function reset(){hint.hidden=true;cursor.removeAttribute('d');dot.setAttribute('r',0);}
+    map.onpointerdown=e=>{if(!stock)map.setPointerCapture(e.pointerId);point(e);};
+    map.onpointermove=e=>{if(!stock && (e.buttons||e.pointerType==='mouse'))point(e);};
+    map.onpointercancel=map.onpointerleave=reset;
+    map.onpointerup=()=>{if(stock)reset();};
+    map.append(svg,hint);chart.append(map);
+    const tags=el('figcaption');
+    if(stock)tags.append(el('b',`量比 ${num(stock.volume)} 倍`));
+    else if(lines[1][end])tags.append(el('b',`距月線 ${pct(100*(last.value/lines[1][end]-1))}`));
+    if(valid.length){
+      const nearest=(visible.length?visible:valid).slice().sort((a,b)=>Math.abs(a.distance_pct)-Math.abs(b.distance_pct))[0];
+      const format=n=>num(n,Number.isInteger(n)?0:2);
+      const rangeText=z=>`${format(z.low)}–${format(z.high)}`;
+      const text=`${label} ${rangeText(nearest)}`;
+      if(valid.length===1)tags.append(el('span',text,'zone'));
+      else {
+        const other=el('details');other.append(el('summary',text+' ＋','zone'));
+        for(const z of valid)other.append(el('div',`${rangeText(z)}　${z.days?.at(-1)||''}`));
+        tags.append(other);
+      }
+    }
+    if(dense){
+      const tag=el('b',`成交密集區 ${num(dense.low,2)}–${num(dense.high,2)}`,'zone density');
+      tag.title=`近 ${series.length} 日按收盤分區累計${stock?'成交量':'成交金額'}，非逐筆成交價`;
+      tags.append(tag);
+    }
+    chart.append(tags);return chart;
+  }
+  function amountZones(daily,cutoff) {
+    const rows=daily.filter(r=>date(r.date)&&r.date<=cutoff).slice(-300);
+    const bands=[];
+    for(let i=60;i<rows.length;i++){
+      const r=rows[i],base=rows.slice(i-60,i).map(d=>d.amount);
+      if(!base.every(n=>Number.isFinite(n)&&n>0) || !Number.isFinite(r.amount) || r.amount<3*mean(base))continue;
+      bands.push({high:r.high,low:r.low,days:[r.date],distance_pct:100*(r.close/rows.at(-1).close-1)});
+    }
+    return bands;
+  }
+  function seriesOf(rows,field,cutoff,scale=1) {
+    const byDay=new Map();
+    for (const row of rows||[]) {
+      const d=date(row?.date);
+      if (d && d<=cutoff && Number.isFinite(row[field])) byDay.set(d,row[field]/scale);
+    }
+    return [...byDay].sort(([a],[b])=>a.localeCompare(b)).map(([date,value])=>({date,value}));
+  }
+  const chipLists={
+    foreign:['外資','foreign_buy','foreign_sell'], trust:['投信','trust_buy','trust_sell'],
+    margin:['融資','margin_up','margin_down'], short:['融券','short_up','short_down'],
+    volume:['成交金額','turnover_top'], futures:['外資現貨賣超（期貨對照）','foreign_sell']
+  };
+  const systemMotion=matchMedia('(prefers-reduced-motion: reduce)');
+  const reduceMotion={get matches(){return systemMotion.matches||window.researchChart.reduce;}};
+  const sheet=$('chipDetail');
+  const grip=sheet.querySelector('.line');
+  let sheetAnimation,drag;
+  function moveSheet(from,to,duration,easing,done) {
+    sheetAnimation?.cancel();
+    sheet.style.transform='';
+    if (reduceMotion.matches) { done?.();return; }
+    sheetAnimation=sheet.animate([{transform:from},{transform:to}],{duration,easing});
+    sheetAnimation.onfinish=()=>{sheetAnimation=null;done?.();};
+  }
+  function presentSheet() {
+    sheet.classList.remove('leaving');sheet.classList.add('entering');
+    sheet.showModal();sheet.scrollTop=0;
+    moveSheet('translateY(var(--rise)) scale(var(--scale))','none',470,'cubic-bezier(.18,.88,.22,1)');
+  }
+  function dismissSheet(event) {
+    event?.preventDefault();
+    if (!sheet.open || sheet.classList.contains('leaving')) return;
+    drag=null;
+    const from=getComputedStyle(sheet).transform;
+    sheet.classList.add('leaving');
+    moveSheet(from,'translateY(var(--exit)) scale(var(--shrink))',235,'cubic-bezier(.4,0,.75,.28)',()=>{
+      sheet.close();sheet.classList.remove('entering','leaving');
+    });
+  }
+  sheet.addEventListener('cancel',dismissSheet);
+  sheet.querySelector('form').addEventListener('submit',dismissSheet);
+  sheet.addEventListener('click',event=>{
+    if (event.target!==sheet) return;
+    const box=sheet.getBoundingClientRect();
+    if (event.clientX<box.left || event.clientX>box.right || event.clientY<box.top || event.clientY>box.bottom) dismissSheet();
+  });
+  grip.onpointerdown=e=>{
+    if (!e.isPrimary || e.button!==0 || e.target.closest('button') || sheet.classList.contains('leaving') || !matchMedia('(max-width:600px)').matches) return;
+    drag={id:e.pointerId,y:e.clientY,started:e.timeStamp};
+    grip.setPointerCapture(e.pointerId);
+  };
+  grip.onpointermove=e=>{
+    if (e.pointerId!==drag?.id || reduceMotion.matches) return;
+    sheetAnimation?.cancel();
+    sheet.style.transform=`translateY(${Math.max(0,e.clientY-drag.y)}px)`;
+  };
+  grip.onpointerup=grip.onpointercancel=e=>{
+    if (e.pointerId!==drag?.id) return;
+    const dy=e.clientY-drag.y,elapsed=e.timeStamp-drag.started;
+    drag=null;
+    if (e.type==='pointerup' && (dy>sheet.offsetHeight*.22 || (dy>48 && dy>elapsed*.6))) dismissSheet();
+    else moveSheet(getComputedStyle(sheet).transform,'none',320,'cubic-bezier(.18,.9,.25,1)');
+  };
+  function chipPanel(data,key,label,series,unit,digits) {
+    const body=$('chipBody'),recent=series.slice(-20);
+    const [name,...fields]=chipLists[key],credit=key==='margin'||key==='short';
+    const dual=fields.length===2, sides=credit?['增加','減少']:['買超','賣超'];
+    const last=recent.at(-1), net=key==='foreign'||key==='trust';
+    const today=data.current, source={volume:'amount',short:'margin',futures:'foreign'}[key]||key;
+    const now=today?.dates?today.dates[source]:today?.as_of;
+    const summary=el('div',null,'chipSummary'),bars=el('div',null,'chipBars'),ticks=el('div',null,'line');
+    const plain=el('div'),head=el('div',null,'line'),title=el('h3'),list=el('div');
+    let selected=last,side=0,revision=0;
+    $('chipTitle').textContent=label;
+    head.append(title);
+    if (dual) {
+      const buttons=el('div',null,'switch');
+      sides.forEach((text,i)=>{
+        const b=el('button',text);b.dataset.side=i;
+        b.onclick=()=>{side=i;loadList();};buttons.append(b);
+      });
+      head.append(buttons);
+    }
+    list.className='rankList';body.replaceChildren(summary,bars,ticks,head,list,plain);
+    const money=n=>Number.isFinite(n)?`${n>0?'+':''}${num(n,1)} 億`:'—';
+    const lots=n=>Number.isFinite(n)?`${num(n,0)} 張`:'—';
+    const deck=el('div',null,'rankDeck'),position=el('div',null,'rankPosition');
+    const grid=el('table'),labels=grid.createTHead().insertRow(),tbody=grid.createTBody();
+    const hint=el('p',null,'rankStatus');
+    hint.setAttribute('role','status');hint.hidden=true;
+    deck.append(grid);list.append(deck,position,hint);
+    let page=0,entries=[],mode=false,pageCount=0;
+    function renderPage(step=0) {
+      const target=page+step;
+      if(target<0 || target>=pageCount || list.getAttribute('aria-busy')==='true')return false;
+      page=target;
+      const all=entries,offset=5*page,rows=all.slice(offset,offset+5);
+      const current=mode,trades=key==='futures'?'foreign':key;
+      const valueOf=r=>current?r.value:credit?r[key+'_change']:net||key==='futures'?r[trades+'_billion']:r.amount_billion;
+      const ceiling=Math.max(1,...all.map(r=>Math.abs(valueOf(r)||0)));
+      const streak=credit?['連增','連減'][side]:key==='volume'?'連續前20':key==='futures'||side?'連賣':'連買';
+      const columns=['排名','股票',credit?'增減':key==='volume'?'成交':'金額（估）'];
+      if(current==='archive')columns[2]=key==='volume'?'成交':'張數';
+      else if (current) columns.push(streak);
+      else if (key!=='futures') columns.push(credit?'餘額':net?'張數':'漲跌');
+      labels.replaceChildren(...columns.map(text=>el('th',text)));
+      while(tbody.rows.length>rows.length)tbody.deleteRow(-1);
+      rows.forEach((r,j)=>{
+        const tr=tbody.rows[j]||tbody.insertRow();
+        while(tr.cells.length>columns.length)tr.deleteCell(-1);
+        while(tr.cells.length<columns.length)tr.insertCell();
+        const [rank,company,amount,extra]=tr.cells;
+        rank.textContent=offset+j+1;
+        const link=company.firstChild||el('a');
+        link.replaceChildren(el('span',r.name),el('small',r.code));
+        if(/^[0-9A-Z]{4,12}$/.test(r.code))link.href=stockUrl(r.code,'market');else link.removeAttribute('href');
+        if(!company.firstChild)company.append(link);
+        const v=valueOf(r);
+        amount.dataset.sign=key==='volume'?'':sign(v);
+        amount.textContent=current==='archive'?`${num(v,1)} ${r.unit}`:credit?lots(v):key==='volume'?`${num(v,0)} 億`:money(v);
+        amount.style.setProperty('--share',Math.abs(v||0)/ceiling);
+        if(extra){
+          extra.dataset.sign=!current&&key==='volume'?sign(r.change_pct):'';
+          extra.textContent=current?(Number.isFinite(r.streak)?`${r.streak} 天${r.capped?'＋':''}`:'—'):credit?lots(r[key+'_balance']):net?lots(r[key+'_lots']):pct(r.change_pct);
+        }
+      });
+      title.textContent=`${name}${dual?sides[side]:''}前 ${all.length}`;
+      position.hidden=pageCount<2;
+      position.replaceChildren(...Array.from({length:pageCount},(_,i)=>{
+        const b=el('button');b.setAttribute('aria-label',`第 ${i+1} 頁`);b.setAttribute('aria-pressed',String(i===page));
+        b.onclick=()=>renderPage(i-page);return b;
+      }));
+      deck.setAttribute('aria-label',`${offset+1} 至 ${offset+rows.length} 名，共 ${all.length} 檔`);
+      if(step&&!reduceMotion.matches) grid.animate([{opacity:.54,transform:`translateX(${Math.sign(step)*25}px)`},{opacity:1,transform:'none'}],{duration:260,easing:'ease-out'});
+    }
+    window.researchSwipe(deck,step=>renderPage(step));
+    function table(rows,current,message) {
+      list.removeAttribute('aria-busy');
+      entries=Array.isArray(rows)?rows:[];mode=current;page=0;pageCount=Math.ceil(entries.length/5);
+      deck.hidden=position.hidden=!entries.length;
+      hint.hidden=!!entries.length;
+      if(!entries.length){
+        title.textContent=name+(dual?sides[side]:'');
+        hint.textContent=message||(Array.isArray(rows)?'當日無排行':'當日明細未齊');return;
+      }
+      renderPage();
+    }
+    function loadList() {
+      const token=++revision,day=selected.date,field=fields[side];
+      pressed('side',String(side));
+      if(data.archive && day===now){
+        const group=data.leaders.find(r=>r.id===key);
+        table(group?.leaders?.filter(r=>!dual||r.side===(side?'decrease':'increase')),'archive');return;
+      }
+      if (day===now && Array.isArray(today[field])) {table(today[field],true);return;}
+      if (!data.detailIndex?.days?.includes(day) || !data.version) {table(null,false);return;}
+      const url='/api/market/detail?'+new URLSearchParams({kind:key,date:day,v:data.version});
+      const cached=data.details[url];
+      if(cached?.tables){table(cached.tables[field],false);return;}
+      list.setAttribute('aria-busy','true');
+      const request=cached||read(url).then(result=>{
+        if(result.version!==data.version || result.date!==day || result.kind!==key || !result.tables)throw new Error();
+        return data.details[url]=result;
+      });
+      data.details[url]=request;
+      request.then(result=>{
+        if(revision===token && list.isConnected)table(result.tables[field],false);
+      }).catch(e=>{
+        if(data.details[url]===request)delete data.details[url];
+        if(revision===token)table(null,false,e.status===409?'行情已更新，請重新整理。':'當日明細未齊');
+      });
+    }
+    function choose(row) {
+      selected=row;pressed('day',row.date);
+      const number=el('strong',`${net?(row.value<0?'賣超 ':'買超 '):''}${num(net?Math.abs(row.value):row.value,digits)} ${unit}`);
+      if(net || key==='futures') number.dataset.sign=sign(row.value);
+      summary.replaceChildren(number,el('small',row.date));
+      plain.replaceChildren();
+      const dates=data.plain?.data_dates,stamp=dates?.[key==='futures'?key:source]||dates?.price_and_foreign;
+      const point=data.plain?.points?.find(p=>p.key===(key==='futures'?'foreign':key));
+      if (row===last && stamp===row.date && point) {
+        const note=el('details');note.append(el('summary',point.title));
+        for (const text of [...(point.lines||[]),point.effect,point.prepare].filter(t=>typeof t==='string'&&t)) note.append(el('p',text));
+        plain.append(note);
+      }
+      loadList();
+    }
+    const values=recent.map(r=>key==='futures'?-r.value:r.value),low=Math.min(...values),high=Math.max(...values);
+    const lo=net?Math.min(0,low):low-(high-low)*.12,hi=net?Math.max(0,high):high;
+    const y=v=>100*(v-lo)/(hi-lo||1),zero=net?y(0):0;
+    bars.setAttribute('aria-label','近 20 個交易日，選日期查看個股排行');
+    for (const [i,r] of recent.entries()) {
+      const b=el('button'),mark=el('span'),value=values[i];b.dataset.day=r.date;
+      b.title=`${r.date}　${num(r.value,digits)} ${unit}`;b.setAttribute('aria-label',b.title);
+      mark.style.setProperty('--order',i);
+      mark.style.bottom=Math.min(zero,y(value))+'%';mark.style.height=Math.max(2,Math.abs(y(value)-zero))+'%';
+      if(net) mark.dataset.sign=sign(value);
+      b.append(mark);b.onclick=()=>choose(r);bars.append(b);
+    }
+    for (const i of new Set([0,Math.floor(recent.length/2),recent.length-1])) ticks.append(el('small',recent[i].date.slice(5).replace('-','/')));
+    choose(last);presentSheet();
+  }
+  function signalRows(model) {
+    const {chips={},analysis}=model;
+    const rows=[['成交金額','億元',analysis.daily,'amount',1e8],['外資現貨','億元',chips.foreign,'net_billion'],['投信現貨','億元',chips.foreign,'trust_billion'],['外資期貨淨額','口',chips.futures,'net_contracts'],['融資餘額','億元',chips.margin,'margin_balance_billion'],['融券餘額','張',chips.margin,'short_units']];
+    $('signals').replaceChildren();
+    const keys={amount:'volume',net_billion:'foreign',trust_billion:'trust',net_contracts:'futures',margin_balance_billion:'margin',short_units:'short'};
+    for (const [label,unit,source,field,scale] of rows) {
+      const series=seriesOf(source,field,model.cutoff,scale),end=series.at(-1),digits=unit==='億元'?2:0;
+      const button=el('button',null,'row');button.dataset.chip=keys[field];
+      button.setAttribute('aria-haspopup','dialog');button.disabled=!end;
+      const head=el('span',label,'signalName'),last=el('b',num(end?.value,digits));
+      const change=end&&series.length>1?end.value-series.at(-2).value:null;
+      const directional=['net_billion','trust_billion','net_contracts'].includes(field);
+      const track=el('span',null,'signalBars');track.setAttribute('aria-hidden','true');
+      const isVolume=field==='amount';
+      const window=series.slice(isVolume?-20:-12),values=window.map(r=>r.value);
+      const lo=directional?0:Math.min(...values),max=Math.max(1,...values.map(v=>Math.abs(v-lo)));
+      for(const [j,n] of values.entries()) {
+        const tick=el('i');tick.style.setProperty('--bar',Math.abs(n-lo)/max);
+        tick.style.setProperty('--delay',j*16+'ms');
+        if(directional)tick.dataset.sign=sign(n);
+        track.append(tick);
+      }
+      const direction=sign(directional?end?.value:change);
+      last.dataset.sign=directional?direction:'';
+      const foot=el('span',null,'signalFoot');foot.append(el('small',unit));
+      if(Number.isFinite(change)){
+        const delta=el('small',(change>0?'↗ ':change<0?'↘ ':'')+num(Math.abs(change),digits));
+        delta.dataset.sign=sign(change);delta.title='較前一交易日';foot.append(delta);
+      }
+      if(isVolume && end){
+        const top=el('span',null,'volumeQuote'),dates=el('span',null,'volumeDates');
+        last.textContent+=` ${unit}`;top.append(last,el('small',end.date));
+        for(const j of new Set([0,Math.floor(window.length/2),window.length-1]))dates.append(el('small',window[j].date.slice(5).replace('-','/')));
+        button.append(head,top,track,dates);
+      }else{
+        button.append(head,last,track,foot);
+        if(!end || end.date!==model.cutoff)button.append(el('small',end?.date||'未公布'));
+      }
+      button.onclick=()=>chipPanel(model,keys[field],label,series,unit,digits);
+      $('signals').append(button);
+    }
+  }
+  const {taipeiDay,isCurrent}=window.researchPeriod;
+  const monthNow=()=>taipeiDay().slice(0,7);
+  async function marketSource() {
+    const published=await read('/api/market/overview');
+    if(!isCurrent(published.analysis?.meta?.cutoff_date))throw new Error('outside-month');
+    return published;
+  }
+  function flowPages(cards,pager){
+    if(cards.childElementCount>5){
+      let start=0;
+      const items=[...cards.children];
+      function page(step){
+        if(start+step*5<0 || start+step*5>=items.length)return false;
+        start+=step*5;items.forEach((link,i)=>link.hidden=i<start||i>=start+5);
+        for(const [i,b] of [...pager.children].entries()) b.setAttribute('aria-pressed',String(i===start/5));
+      }
+      for(const i of [0,1]){const b=el('button');b.setAttribute('aria-label',`第 ${i+1} 頁`);b.onclick=()=>page(i-start/5);pager.append(b);}
+      window.researchSwipe(cards,page);page(0);
+    }
+  }
+  function archiveFlow(data,rows,key,side){
+    const type=key==='foreign_net_rank'?'foreign':'trust';
+    const group=data.leaders.find(c=>c.id===type);
+    const items=(group?.leaders||[]).filter(r=>r.side===(side==='buy'?'increase':'decrease'));
+    const peak=Math.max(1,...items.map(r=>Math.abs(r.value)));
+    const title=el('small',`${data.cutoff} · 上市${type==='foreign'?'外資':'投信'}${side==='buy'?'買超':'賣超'}`);
+    const cards=el('div',null,'flowPages'),pager=el('div',null,'rankPosition');
+    rows.replaceChildren(title,cards,pager);
+    for(const [i,item] of items.entries()){
+      const link=el('a',null,'row');link.href=stockUrl(item.code,'market');
+      const name=el('span',item.name,'flowName'),meter=el('i',null,'lotMeter');
+      meter.dataset.sign=side==='buy'?'+':'-';meter.style.setProperty('--lots',Math.abs(item.value)/peak);
+      name.append(el('small',item.code),meter);
+      const v=el('b',`${num(Math.abs(item.value),1)} ${item.unit}`);v.dataset.sign=meter.dataset.sign;
+      link.append(el('span',i+1,'flowRank'),name,v);cards.append(link);
+    }
+    if(!items.length)rows.append(el('p','這一天沒有可核對的名單。'));
+    flowPages(cards,pager);
+  }
+  function navAvailableAt(nav,cutoff,stamp=nav?.fetched_at){
+    if(!date(nav?.day)||!/(?:Z|[+-][0-9]{2}:[0-9]{2})$/.test(stamp))return false;
+    const ts=Date.parse(stamp);
+    if(!Number.isFinite(ts))return false;
+    const received=new Date(ts+8*3600000).toISOString().slice(0,10);
+    if(!isCurrent(received)||received>cutoff||nav.day>received)return false;
+    if(nav.frequency==='daily')return nav.day===cutoff;
+    const start=Date.parse(cutoff.slice(0,7)+'-01T00:00:00Z');
+    if(nav.frequency!=='monthly'||!Number.isFinite(start))return false;
+    const previousEnd=new Date(start-86400000).toISOString().slice(0,10);
+    const currentEnd=new Date(start+31*86400000);
+    currentEnd.setUTCDate(0);
+    return nav.day===previousEnd||nav.day===currentEnd.toISOString().slice(0,10);
+  }
+  function monthlyRanking(pack){
+    const {nav,checked}=pack.FOCUS;
+    if(!navAvailableAt(nav,taipeiDay(),checked)||Date.parse(checked)>Date.now())return null;
+    const byCode=new Map(nav.funds.map(r=>[r.code,r]));
+    const ranks={};
+    for(const [k,codes] of Object.entries(nav.ranks)){
+      if((nav.asOf?.[k]||nav.day)!==nav.day || !codes?.length)continue;
+      const rows=codes.slice(0,5).map(code=>({code,name:byCode.get(code)?.name,pct:byCode.get(code)?.returns[k]}));
+      if(rows.every(r=>r.name&&Number.isFinite(r.pct)))ranks[k]=rows;
+    }
+    return {day:nav.day,frequency:nav.frequency,ranks};
+  }
+  function indexRange(row) {
+    const range=$('dailyRange');
+    range.replaceChildren();range.hidden=true;
+    if(!row || ![row.high,row.low,row.close].every(Number.isFinite) || row.high<=row.low || row.close<row.low || row.close>row.high)return;
+    const channel=el('div',null,'indexTrack');
+    channel.style.setProperty('--at',`${100*(row.close-row.low)/(row.high-row.low)}%`);
+    channel.setAttribute('aria-label',`收盤 ${num(row.close)}`);
+    range.append(el('span',`日低 ${num(row.low)}`),channel,el('span',`日高 ${num(row.high)}`));
+    range.hidden=false;
+  }
+  function pricePanel(model) {
+    const days=model.analysis.daily.filter(r=>date(r.date) && r.date<=model.cutoff);
+    const figure=priceFigure(model.series,null,{zones:amountZones(days,model.cutoff),density:window.researchPeriod.density(days.slice(-20),'amount')});
+    $('panel').replaceChildren(figure,el('p',model.headline,'verdict'));
+  }
+  function stockUrl(code, section) {
+    return '/v2/stock.html?code='+encodeURIComponent(code)+'#'+section;
+  }
+  function flowPanel(data) {
+    const bar=el('div',null,'switch'),rows=el('div');rows.id='screenRows';
+    const sides=el('div',null,'switch');
+    $('panel').replaceChildren(bar,sides,rows);
+    let selected,request=0;
+    for (const [side,label] of [['buy','買超'],['sell','賣超']]) {
+      const b=el('button',label);b.dataset.flowSide=side;b.onclick=()=>select(selected,side);sides.append(b);
+    }
+    async function select(key,side='buy') {
+      const token=++request,cacheKey=key+':'+side;
+      selected=key; pressed('screen',key);pressed('flow-side',side);
+      sides.hidden=key==='rotation_etf_constituent';
+      if(data.archive){
+        if(sides.hidden){studyPack().then(pack=>{if(request===token&&rows.isConnected)fundStudy(rows,pack.FOCUS);});return;}
+        archiveFlow(data,rows,key,side);return;
+      }
+      rows.setAttribute('aria-busy','true');
+      if(!rows.childElementCount)rows.textContent='讀取榜單…';
+      try {
+        const screen=await (data[cacheKey] ||= read(`/api/screens?key=${key}&days=1&side=${side}`));
+        if (request!==token || !rows.isConnected) return;
+        if (screen.key!==key || !isCurrent(screen.data_date) || !Array.isArray(screen.items) || screen.status!=='ok') {
+          rows.textContent='這項榜單尚未就緒。';return;
+        }
+        const title=el('small',`${screen.display_name} · ${screen.data_date}`);
+        rows.replaceChildren(title);
+        if (!screen.items.length) rows.append(el('p','沒有符合條件的公司。'));
+        const visible=screen.items.slice(0,sides.hidden?5:10);
+        const cards=el('div',null,'flowPages'),pager=el('div',null,'rankPosition');
+        rows.append(cards,pager);
+        const peak=Math.max(1,...visible.map(item=>Math.abs(item.metric_lots||0)));
+        for (const [i,item] of visible.entries()) {
+          if (!/^[0-9A-Z]{4,12}$/.test(item.code)) continue;
+          const link=el('a',null,'row');link.href=stockUrl(item.code,'market');
+          const rank=el('span',i+1,'flowRank');
+          const name=el('span',`${item.name}　${item.code}`,'flowName');
+          const size=Number.isFinite(item.metric_lots)?num(Math.abs(item.metric_lots),1):'—';
+          const label=sides.hidden?'ETF 成分股':`${side==='buy'?'買超':'賣超'} ${size} 張`;
+          name.append(el('small',label));
+          if(!sides.hidden && Number.isFinite(item.metric_lots)){
+            const meter=el('i',null,'lotMeter');meter.dataset.sign=side==='buy'?'+':'-';
+            meter.style.setProperty('--lots',Math.abs(item.metric_lots)/peak);
+            name.append(meter);
+          }
+          const price=el('span',num(item.close)),change=el('small',pct(item.change_pct));
+          change.dataset.sign=sign(item.change_pct);price.append(change);
+          link.append(rank,name,price);cards.append(link);
+        }
+        flowPages(cards,pager);
+      } catch (_) {
+        delete data[cacheKey];
+        if (request===token) rows.textContent='榜單讀取失敗，請重試。';
+      } finally {
+        if(request===token)rows.removeAttribute('aria-busy');
+      }
+    }
+    for (const [key,label] of [['foreign_net_rank','外資'],['trust_net_rank','投信'],['rotation_etf_constituent','ETF 成分']]) {
+      const button=el('button',label);button.dataset.screen=key;button.onclick=()=>select(key);bar.append(button);
+    }
+    select('foreign_net_rank');
+  }
+  let generation=0, lens='price', list='holdings', model;
+  function moveSelection(button) {
+    const bar=button.parentElement;
+    if (!bar.matches('.switch,nav')) return;
+    bar.dataset.track='';
+    bar.style.setProperty('--slots',bar.childElementCount);
+    bar.style.setProperty('--slot',[...bar.children].indexOf(button));
+  }
+  function pressed(key,selected) {
+    for (const button of document.querySelectorAll(`[data-${key}]`)) {
+      const on=button.getAttribute(`data-${key}`)===selected;
+      button.setAttribute('aria-pressed',String(on));
+      if (on) moveSelection(button);
+    }
+  }
+  function insight(title,lines) {
+    const row=el('details',null,'insight');
+    row.append(el('summary',title));
+    for(const line of lines)if(typeof line==='string' && line.trim())row.append(el('p',line));
+    return row;
+  }
+  function newsEntry(title,source,stamp,lines=[]) {
+    const card=el('article',null,'newsEntry');
+    card.append(el('small',[stamp,source].filter(Boolean).join(' · ')));
+    if(lines.length)card.append(insight(title,lines));else card.append(el('p',title));
+    return card;
+  }
+  function closeContext(data,panel,brief) {
+    // 公開行情包隨收盤附帶的文字，獨立於另有開關的日報與快訊。
+    panel.replaceChildren();
+    const {cutoff,plain,dashboard}=data;
+    if(brief && plain?.data_dates?.price_and_foreign===cutoff && plain.one_line){
+      panel.append(el('small',`收盤摘要 · ${cutoff}`),el('p',plain.one_line,'briefLead'));
+      for(const point of plain.points||[]){
+        const field={margin:'margin',short:'margin',trust:'foreign'}[point.key]||point.key;
+        if(!point.title || !point.lines?.length || (plain.data_dates[field]||plain.data_dates.price_and_foreign)!==cutoff)continue;
+        panel.append(insight(point.title,point.lines));
+      }
+    } else if(!brief && dashboard?.market_date===cutoff){
+      const seen=new Set();
+      for(const item of dashboard.news||[]){
+        if(!isCurrent(item.published_at) || item.published_at>cutoff || !Array.isArray(item.facts))continue;
+        const [title,...lines]=item.facts;
+        if(!title || seen.has(title))continue;
+        seen.add(title);
+        if(item.analyst_inference)lines.push('當日解讀：'+item.analyst_inference);
+        panel.append(newsEntry(title,item.source,`報導 ${item.published_at}`,lines));
+      }
+    }
+    if(!panel.childElementCount)panel.textContent=brief?'尚無同日盤勢解讀。':'尚無同日市場消息。';
+  }
+  async function showLens(next) {
+    if (!model) return;
+    lens=next; pressed('lens',lens);
+    const data=model,panel=$('panel');
+    panel.dataset.lensView=lens;
+    if (lens==='price') return pricePanel(data);
+    if (lens==='flow') return flowPanel(data);
+    const brief=lens==='brief';
+    if (!data.features?.[brief?'market_brief_v1':'market_news_v1']) {
+      closeContext(data,panel,brief);return;
+    }
+    panel.textContent='讀取已發布資料…';
+    try {
+      const result=await (data[next] ||= read(brief?'/api/market-brief':'/api/market-news'));
+      if (model!==data || lens!==next) return;
+      panel.replaceChildren();
+      if (brief) {
+        const entry=result.brief;
+        if (!entry || entry.trade_date!==data.cutoff) {panel.textContent='尚無同一交易日的盤勢解讀。';return;}
+        panel.append(el('small',`盤勢解讀 · ${entry.trade_date}`),el('p',entry.one_line,'briefLead'));
+        for (const cat of entry.cats||[]) {
+          const title={overseas:'國際股市',chips:'籌碼',tech:'技術',tracking:'追蹤'}[cat.key];
+          if (!title || !cat.say || !date(cat.data_date) || cat.data_date>data.cutoff) continue;
+          panel.append(insight(`${title} · ${cat.data_date}`,[cat.say]));
+        }
+      } else {
+        const seen=new Set();
+        for (const key of ['tw','us','asia']) for (const item of result.groups?.[key]||[]) {
+          const id=item.link||item.title;
+          if (!item.title || seen.has(id) || !isCurrent(item.published_at?.slice(0,10))) continue;
+          seen.add(id);
+          panel.append(newsEntry(item.title,item.source,item.published_at));
+        }
+        if (!seen.size) panel.textContent='尚無已發布的市場消息。';
+      }
+    } catch (_) {
+      delete data[next];
+      if (model===data && lens===next) panel.textContent='這項資料讀取失敗，行情仍可查看。';
+    }
+  }
+  async function market(ticket) {
+    const payload=await marketSource();
+    if (ticket!==generation) return;
+    const cutoff=date(payload.analysis?.meta?.cutoff_date);
+    const series=seriesOf(payload.analysis?.daily,'close',cutoff);
+    if (!cutoff || series.at(-1)?.date!==cutoff || series.some(r=>r.value<=0)) throw new Error();
+    const closes=series.map(r=>r.value),last=closes.at(-1),previous=closes.at(-2);
+    const delta=previous?100*(last/previous-1):null;
+    const ma5=closes.length>=5?mean(closes.slice(-5)):null;
+    const ma20=closes.length>=20?mean(closes.slice(-20)):null;
+    model={...payload,series,cutoff,ma5,ma20,details:{}};
+    $('asOf').textContent=`${cutoff} ${payload.archive?'本月封存':cutoff.startsWith(monthNow())?'收盤':'最近資料'}`;
+    $('close').textContent=num(last);$('delta').textContent=pct(delta);$('delta').dataset.sign=sign(delta);
+    model.headline=!ma20?'均線資料未齊':last<ma5&&ma5<ma20?(delta>0?'反彈仍在雙線下，止跌待確認':'收在雙線下，短線偏弱'):last>ma5&&ma5>ma20?'站上雙線，觀察買盤能否延續':'均線交錯，留意區間突破';
+    indexRange(payload.analysis.daily.find(r=>r.date===cutoff && r.close===last));
+    signalRows(model);$('market').hidden=false;status('');
+    showLens(lens);
+  }
+  function tabs(root,key,labels,initial,renderTab) {
+    const bar=el('div',null,'switch'), body=el('div');
+    function select(value) {
+      pressed(key,value);
+      body.replaceChildren();
+      renderTab(body,value);
+    }
+    for (const [value,label] of Object.entries(labels)) {
+      const b=el('button',label); b.dataset[key]=value;
+      b.onclick=()=>select(value); bar.append(b);
+    }
+    root.replaceChildren(bar,body);
+    select(initial);
+  }
+  let selectedStock=null,selectedPeriod=null;
+  const stockHistory=document.querySelector('[data-study=stock]');
+  function showPicks(data) {
+    selectedPeriod=data.period;
+    const titles={day:'弱市開盤突破 · 僅盤前觀察',swing:'回測後轉強 · 4～5 日',short:'順勢波段 · 2～4 週',
+      mid:'成長與籌碼 · 1～6 個月',long:'現金流與估值 · 1 年以上'};
+    tabs($('picks'),'kind',{day:'當沖',swing:'極短線',short:'短期',mid:'中期',long:'長期'},'mid',(body,key)=>{
+      const group=data.groups[key],items=group?.items;
+      selectedStock=null;
+      const term=el('div',null,'line pickTerm');
+      stockHistory.hidden=!items?.length;
+      term.append(el('small',titles[key],'term'),stockHistory);body.append(term);
+      if (!Array.isArray(items) || !items.length) {
+        const why=key==='day' && group?.weak===false?'上個月非弱市，不列盤前觀察。':'資料不足或沒有符合條件的股票。';
+        body.append(el('p',why));return;
+      }
+      const card=el('article'),pos=el('small',null,'pickPosition');
+      pos.setAttribute('aria-live','polite');
+      const dots=items.map(()=>el('i'));
+      let i=0;
+      function show(n) {
+        if (n<0 || n>=items.length) return;
+        const direction=Math.sign(n-i);
+        if (direction && !reduceMotion.matches) {
+          card.getAnimations().forEach(animation=>animation.cancel());
+          card.animate([{transform:`translate3d(${direction*38}%,0,0) scale(.97)`,opacity:.66},
+            {transform:`translate3d(${-direction*1.2}%,0,0)`,opacity:1,offset:.74},{transform:'none'}],
+            {duration:390,easing:'cubic-bezier(.2,.78,.26,1)'});
+        }
+        i=n;const r=items[i];selectedStock=r;
+        dots.forEach((dot,j)=>dot.classList.toggle('here',j===i));
+        pos.replaceChildren(...dots,` ${i+1} / ${items.length}`);
+        card.setAttribute('aria-label',`${r.name}，第 ${i+1} 檔，共 ${items.length} 檔`);
+        card.replaceChildren();delete card.dataset.pick;
+        if (!/^\d{4}$/.test(r.code) || r.trend?.length!==20 || r.trend.at(-1)[0]!==data.day ||
+            r.trend.at(-1)[1]!==r.close || !r.trend.every(([d,v])=>date(d) && d<=data.day && Number.isFinite(v))) {
+          card.textContent='個股價格未能核對。';return;
+        }
+        card.dataset.pick=r.code;
+        const heading=el('div',null,'line');
+        const grade={prior:'盤前觀察',pending:'待確認',qualified:'符合條件'}[r.grade];
+        const stock=el('a',`${r.name} ${r.code} ›`);stock.href=stockUrl(r.code,'ideas');
+        const name=el('h3');name.append(stock);heading.append(name,el('small',grade));
+        const line=r.grade==='prior'?'尚未確認盤中突破。':r.wait.length?`等待${r.wait.join('、')}。`:
+          key==='long'?'現金流或毛利率轉弱時，重新檢查估值。':`收破 ${num(r.support)}，取消觀察。`;
+        const figure=priceFigure(r.trend.map(([date,value])=>({date,value})),r);
+        card.append(heading,figure,el('p',line,'verdict'));
+      }
+      body.append(card);
+      if (items.length>1) {
+        body.append(pos);
+        window.researchSwipe(card,step=>{
+          if(i+step<0 || i+step>=items.length)return false;
+          show(i+step);return true;
+        });
+      }
+      show(0);
+    });
+  }
+  function stockStudy(body,item) {
+    const days=selectedPeriod?.stocks?.[item.code]?.daily;
+    const active=days?.filter(r=>isCurrent(r[0]));
+    if(!active?.length || active.at(-1)[4]!==item.close){body.textContent='本月尚無完整個股行情。';return;}
+    const stamp=active.at(-1)[0];
+    const prior=days.findLast(r=>r[0]<monthNow()+'-01');
+    const index=selectedPeriod.index.filter(([d])=>d<=stamp);
+    const before=index.findLast(([d])=>d<monthNow()+'-01');
+    body.replaceChildren(el('small',`${stamp} · 本月至今價格漲跌`));
+    if(prior?.[4]>0 && before?.[1]>0 && before[0]===prior[0]){
+      const own=100*(item.close/prior[4]-1),base=100*(index.at(-1)[1]/before[1]-1);
+      for(const [name,value] of [[`${item.name} ${item.code}`,own],['加權指數',base]]){
+        const row=el('div',null,'row'),v=el('b',pct(value));v.dataset.sign=sign(value);
+        row.append(el('span',name),v);body.append(row);
+      }
+      body.append(el('p',`${own>=base?'領先':'落後'}大盤 ${num(Math.abs(own-base))} 個百分點。`,'verdict'));
+    }
+    const rows=el('div',null,'studyMonths');
+    for(const r of active.slice().reverse()){
+      const line=el('span',r[0].slice(5));line.append(el('b',num(r[4])));rows.append(line);
+    }
+    body.append(rows);
+  }
+  function fundStudy(body,focus) {
+    if(!monthlyRanking({FOCUS:focus})){body.textContent='本月未取得已核實基金報告。';return;}
+    const {nav,profiles}=focus;
+    tabs(body,'research',{ '1m':'1 個月','3m':'3 個月','6m':'6 個月','1y':'1 年',ytd:'今年'},'3m',(box,k)=>{
+      const codes=nav.ranks[k]||[],day=date(nav.asOf?.[k]||nav.day);
+      if (!codes.length || !day) {box.textContent='此期間沒有完整排行。';return;}
+      const chart=el('div',null,'fundHistory'),detail=el('div');
+      box.append(el('small',`${day} · ${nav.frequency==='monthly'?'月榜':'日榜'} · 含息淨值報酬`),chart,detail);
+      const ranked=codes.slice(0,5).map(code=>nav.funds.find(f=>f.code===code));
+      const top=Math.max(1,...ranked.map(r=>Math.abs(r.returns[k])));
+      function show(r) {
+        for (const b of chart.children) b.setAttribute('aria-pressed',String(b.dataset.fund===r.code));
+        const p=profiles[r.code];detail.replaceChildren();
+        if(!p?.latest?.length || !date(p.day) || p.day>day){detail.textContent='本期尚無持股明細。';return;}
+        detail.append(el('h3',`${r.name} · 前五大持股`),el('small',p.day));
+        for(const h of p.latest.slice(0,5)){
+          const row=el('div',null,'row');row.append(el('span',`${h.name} ${h.code}`),el('b',Number.isFinite(h.weight)?`${num(h.weight)}%`:'—'));detail.append(row);
+        }
+      }
+      ranked.forEach((r,i)=>{
+        const button=el('button',null,'row'),v=r.returns[k];button.dataset.fund=r.code;
+        const text=el('span',r.name);text.append(el('small',r.code));
+        const score=el('b',pct(v));score.dataset.sign=sign(v);score.style.setProperty('--share',Math.abs(v)/top);
+        button.append(el('span',i+1,'rankMedal'),text,score);button.onclick=()=>show(r);chart.append(button);
+      });
+      show(ranked[0]);
+    });
+  }
+  let studyData;
+  function studyPack() {
+    return studyData ||= read('/api/research-desk/replay').then(p=>{
+      if(p.schema!=='research-replay/v1')throw new Error();
+      return {layers:p.CHAIN.layers,FOCUS:{checked:p.FOCUS.checked,nav:p.FOCUS.nav,profiles:p.FOCUS.profiles}};
+    }).catch(e=>{studyData=null;throw e;});
+  }
+  async function study(mode) {
+    const item=selectedStock,box=el('div',null,'study');
+    $('chipTitle').textContent=mode==='stock'?(item?.name||'個股歷史'):'主動 ETF 歷史研究';
+    $('chipBody').replaceChildren(box);box.textContent='載入歷史資料…';presentSheet();
+    if(mode==='stock'){if(item)stockStudy(box,item);else box.textContent='本期沒有可查詢的個股。';return;}
+    try {
+      const pack=await studyPack();
+      if(!box.isConnected||!sheet.open)return;
+      fundStudy(box,pack.FOCUS);
+    } catch (_) {studyData=null;box.textContent='歷史資料暫時無法載入。';}
+  }
+  document.querySelectorAll('[data-study]').forEach(b=>b.onclick=()=>study(b.dataset.study));
+  function showNav(nav) {
+    tabs($('navRanks'),'period',{'1m':'1 月','3m':'3 月','6m':'6 月','1y':'1 年',ytd:'今年'},'3m',(body,key)=>{
+      const monthly=nav.frequency==='monthly';
+      body.append(el('small',`${monthly?'本月取得 · '+nav.day+' 月榜':nav.day+' 日榜'} · 含息淨值報酬`));
+      const rows=nav.ranks[key];
+      if (!rows?.length) body.append(el('p','這段期間資料未齊，不排名。'));
+      const board=el('div',null,'fundBoard');
+      const top=Math.max(1,...(rows||[]).map(r=>Math.abs(r.pct)));
+      for (const [i,r] of (rows||[]).entries()) {
+        const row=el('div',null,'row'),name=el('span',r.name),value=el('b',pct(r.pct));
+        value.dataset.sign=sign(r.pct);value.style.setProperty('--share',Math.abs(r.pct)/top);
+        name.append(el('small',r.code));row.append(el('span',i+1,'rankMedal'),name,value);board.append(row);
+      }
+      body.append(board);
+
+      if (monthly && key==='1m') body.append(el('small','月末累計報酬換算'));
+    });
+  }
+  async function ideas(ticket) {
+    const picks=$('picks'),ranks=$('navRanks');
+    $('ideas').hidden=false;stockHistory.hidden=true;selectedStock=null;selectedPeriod=null;
+    status('');picks.textContent=ranks.textContent='讀取中…';
+    try {
+      const [overview,data]=await Promise.all([read('/api/market/overview'),read('/api/research-desk/daily')]);
+      if (ticket!==generation) return;
+      const day=date(overview.analysis?.meta?.cutoff_date);
+      if (!isCurrent(day) || data.day!==day || data.schema!=='research-daily/v1') throw new Error();
+      $('ideaDay').textContent=day;
+      const close=overview.analysis.daily?.find(r=>r.date===day)?.close;
+      if (data.market?.day===day && Number.isFinite(close) && data.market.index_close===close) showPicks(data.market);
+      else picks.textContent='尚無同日選股資料。';
+      const nav=data.nav;
+      if (navAvailableAt(nav,day)) showNav(nav);
+      else if(document.documentElement.hasAttribute('data-snapshot-preview')){
+        ranks.textContent='主動 ETF 淨值資料尚未就緒。';
+        const archive=await studyPack().then(monthlyRanking).catch(()=>null);
+        if(ticket===generation && archive)showNav(archive);
+      }else ranks.textContent='主動 ETF 淨值資料尚未就緒。';
+    } catch (_) {
+      if (ticket===generation) {
+        picks.textContent='尚無同日選股資料，請稍後重新整理。';ranks.textContent='主動 ETF 榜單尚未就緒。';
+      }
+    }
+  }
+  function quoteButton(code) {
+    const button=el('button','尚未查價','quote');
+    button.dataset.quote='';
+    button.onclick=async()=>{
+      button.disabled=true;button.textContent='查詢中…';
+      try {
+        const value=await read(`/api/stocks/${encodeURIComponent(code)}/analysis`);
+        const price=value?.quote?.close,day=date(value?.as_of);
+        button.textContent=value.code===code && isCurrent(day) && Number.isFinite(price) ? `${day} 收盤 ${num(price)}` : '缺報價';
+      } catch (error) {
+        button.textContent=error.status===404?'缺報價':'查詢失敗 · 重試';
+      } finally { button.disabled=false; }
+    };
+    return button;
+  }
+  async function positions(ticket) {
+    const held=list==='holdings';pressed('list',list);
+    const box=$('positions');box.replaceChildren();$('portfolio').hidden=false;
+    const {items}=await read(held?'/api/holdings':'/api/watchlist');
+    if (ticket!==generation) return;
+    if (!Array.isArray(items)) throw new Error();
+    if (!items.length) box.append(el('p',held?'尚未建立持股。':'尚未加入自選股。'));
+    for (const item of items) {
+      const link=el('a',null,'row'),name=el('span',`${item.name}　${item.code}`);
+      if (/^[0-9A-Z]{4,12}$/.test(item.code)) link.href=stockUrl(item.code,'portfolio');
+      else link.href='/portfolio.html';
+      const detail=el('span');
+      if (held) {
+        name.append(el('small',`${num(item.shares,item.kind==='fund'?4:0)} ${item.kind==='fund'?'單位':'股'} · 成本 ${num(item.average_cost)}`));
+        const current=isCurrent(item.price_as_of?.slice(0,10));
+        detail.textContent=current?pct(item.return_pct):'—';detail.dataset.sign=current?sign(item.return_pct):'';
+        const stamp=item.price_stale?'舊報價':item.price_session==='close_pending'?'待收盤確認':'';
+        detail.append(el('small',!current||item.latest_price==null?'本月未報價':[stamp,item.price_as_of,num(item.latest_price)].filter(Boolean).join(' ')));
+        link.append(name,detail);box.append(link);
+      } else {
+        name.append(el('small',item.group||item.market));
+        link.className='';link.append(name);
+        const row=el('div',null,'row');
+        row.append(link,link.hasAttribute('href')&&link.getAttribute('href')!=='/portfolio.html'?quoteButton(item.code):el('small','缺報價'));
+        box.append(row);
+      }
+    }
+    status('');
+  }
+  document.querySelectorAll('[data-lens]').forEach(b=>b.onclick=()=>showLens(b.dataset.lens));
+  document.querySelectorAll('[data-list]').forEach(b=>b.onclick=()=>{if(list!==b.dataset.list){list=b.dataset.list;render();}});
+  let atlasLoading,atlasView;
+  async function mountAtlas(){
+    const host=$('atlas'),root=host.shadowRoot||host.attachShadow({mode:'open'});
+    const base='/v2/replay/';
+    const response=await fetch(base,{credentials:'same-origin',cache:'no-store',redirect:'error'});
+    if(!response.ok)throw new Error();
+    const page=new DOMParser().parseFromString(await response.text(),'text/html');
+    if(!page.getElementById('cv')||!page.getElementById('dock'))throw new Error();
+    function asset(selector,attr,name){
+      const path=page.querySelector(selector)?.getAttribute(attr);
+      if(path!==name&&!path?.startsWith(name+'?v='))throw new Error();
+      return base+path;
+    }
+    const script=asset('script[src^="app.js"]','src','app.js');
+    const css=asset('link[rel="stylesheet"]','href','style.css');
+    page.body.querySelectorAll('script').forEach(node=>node.remove());
+    const link=el('link');link.rel='stylesheet';link.href=css;
+    const loaded=new Promise((resolve,reject)=>{link.onload=resolve;link.onerror=reject;});
+    root.replaceChildren(link,...page.body.children);
+    await Promise.all([loaded,import(script)]);
+    return window.mountResearchAtlas(host);
+  }
+  async function atlas(ticket){
+    const host=$('atlas');
+    host.dataset.palette=document.documentElement.dataset.palette;
+    host.dataset.theme='light';host.dataset.motion=document.documentElement.dataset.motion;
+    host.hidden=false;
+    try{
+      atlasLoading??=mountAtlas();
+      atlasView=await atlasLoading;
+      if(ticket!==generation)return;
+      status('');atlasView.open();
+    }catch{
+      atlasLoading=null;
+      if(ticket!==generation)return;
+      host.hidden=true;status('本月產業鏈資料尚未就緒。');$('title').parentNode.hidden=false;
+    }
+  }
+  async function settings(ticket){
+    $('settings').hidden=false;status('');
+    $('accountNote').textContent='';$('accessLevel').textContent='確認中';
+    for(const id of ['accountLink','notifyLink','portfolioLink'])$(id).hidden=true;
+    const health=$('health');health.textContent='讀取中…';
+    const preview=location.protocol==='http:'&&['18771','18782'].includes(location.port);
+    const [account,report,summary]=await Promise.allSettled([preview?null:read('/api/me'),preview?null:read('/api/settings/data-health'),marketSource()]);
+    if(ticket!==generation)return;
+    const owner=account.value?.owner===true;
+    $('accessLevel').textContent=preview?'本機預覽':owner?'站主':account.value?'已登入':'無法確認';
+    $('accountLink').hidden=!owner;$('notifyLink').hidden=!owner||!notifyEnabled;
+    $('portfolioLink').hidden=!account.value;
+    $('accountNote').textContent=preview?'預覽未連接正式帳戶或到價推播。':owner&&notifyEnabled?'管理與到價通知沿用經典版。':'此環境未開放到價推播。';
+    health.replaceChildren();
+    const row=(name,text)=>{
+      const item=el('div',null,'settingRow');item.append(el('span',name),el('b',text));health.append(item);
+    };
+    row('市場資料日',summary.value?.analysis?.meta?.cutoff_date||'本月尚未就緒');
+    const states={ok:'正常',late:'延遲',failed:'停止更新',degraded:'部分異常',error:'無法檢查'};
+    const items=report.value?.available&&Array.isArray(report.value.items)?report.value.items:[];
+    for(const item of items){
+      if(!item?.label||!Object.hasOwn(states,item.state))continue;
+      const time=Date.parse(item.last_ok_at);
+      const last=Number.isFinite(time)?new Date(time+28800000).toISOString().slice(5,16).replace('T',' ')+' · ':'';
+      row(item.label,last+states[item.state]);
+    }
+    if(!items.length)health.append(el('small','暫無各來源更新狀態。'));
+  }
+  const currentSection=()=>Object.hasOwn(sections,location.hash.slice(1))?location.hash.slice(1):'market';
+  let previewSection=null;
+  const nav=document.querySelector('nav[data-desk-nav]');
+  nav.onpreview=a=>{
+    const next=a.hash.slice(1);
+    moveSelection(a);
+    if(next===(previewSection||currentSection()))return;
+    previewSection=next;render();
+  };
+  nav.oncommit=a=>{
+    const last=previewSection;previewSection=null;
+    if(!a){render();return;}
+    if(last===a.hash.slice(1)){
+      if(location.hash!==a.hash)history.pushState(null,'',a.hash);
+    } else if(currentSection()!==a.hash.slice(1))location.hash=a.hash;
+  };
+  async function render() {
+    if (!enabled) return;
+    const section = previewSection || currentSection();
+    const ticket=++generation;
+    model=null;
+    if(section!=='atlas'&&!$('atlas').hidden)atlasView?.leave();
+    for(const key of Object.keys(sections))$(key).hidden=true;
+    $('title').parentNode.hidden=section==='atlas';
+    $('refresh').hidden=false;
+    document.body.dataset.section=section;
+    $('positions').replaceChildren();$('panel').replaceChildren();$('ideaDay').textContent='';
+    status('讀取中…');
+    $('title').textContent=sections[section];
+    $('title').append(el('small',monthNow().replace('-', ' / '),'activeMonth'));
+    for (const a of document.querySelectorAll('nav a')) {
+      if (a.getAttribute('href') === '#' + section) {a.setAttribute('aria-current','page');moveSelection(a);}
+      else a.removeAttribute('aria-current');
+    }
+    window.scrollTo(0,0);
+    try {
+      if (section==='atlas')return await atlas(ticket);
+      if (section==='settings')return await settings(ticket);
+      if (section==='ideas') return await ideas(ticket);
+      if (section==='market') await market(ticket);
+      else await positions(ticket);
+    } catch (e) {
+      if(ticket===generation&&e.message==='outside-month'){status('本月收盤資料尚未就緒。');return;}
+      if (ticket===generation) status(section==='market'?'無法取得本月完整收盤資料。':'帳戶清單讀取失敗，請重新整理。');
+    }
+  }
+  window.addEventListener('pagehide',()=>{
+    generation++;model=null;$('positions').replaceChildren();$('panel').replaceChildren();
+  });
+  window.addEventListener('pageshow',e=>{if(e.persisted)location.reload();});
+  $('refresh').onclick = render;
+  window.addEventListener('hashchange',render);
+  init();
+})();

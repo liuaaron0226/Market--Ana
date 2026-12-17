@@ -423,6 +423,8 @@ def load_history(code: str, *, raw_dir: Path = RAW_DIR, seed_dir: Path = SEED_DI
     檔名用站上代碼；抽取檔裡的列照集保原樣，用集保代碼（tdcc_code）篩。"""
     source = tdcc_code(code)
     seed_files, seed_dists = load_seed_files(code, seed_dir=seed_dir)
+    seed_files = [([row for row in rows if row[0] <= as_of], (first, min(last, as_of)))
+                  for rows, (first, last) in seed_files if first <= as_of]
     seed_navs = [row for rows, _ in seed_files for row in rows]
     # 每份回補檔各自一段「看過的區間」：補缺口的檔只蓋住它自己那幾天，漏補的日子照樣報缺；同一天不同數字記衝突、不覆蓋。
     nav_sources, dist_sources = [rows for rows, _ in seed_files], [seed_dists]

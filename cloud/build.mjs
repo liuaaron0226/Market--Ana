@@ -10,7 +10,7 @@ import { dataStatusModuleText, validateDataStatus } from "./lib/build-status.js"
 import { compareModuleText, validateComparePack } from "./lib/build-compare.js";
 import { chainMapModuleText } from "./lib/chain-map-definition.js";
 
-import { cloudPage, stampAssets, bundlePageAssets, BUNDLE_PAGE_SLUGS, WEB_FILES, RETIRED } from "./lib/build-page.js";
+import { cloudPage, researchStockPage, stampAssets, bundlePageAssets, BUNDLE_PAGE_SLUGS, WEB_FILES, RETIRED } from "./lib/build-page.js";
 
 let esbuild = null;
 try { esbuild = await import("esbuild"); } catch { /* 未安裝 esbuild 時仍執行合併，不中斷本機預覽 */ }
@@ -146,8 +146,10 @@ for (const page of Object.keys(BUNDLE_PAGE_SLUGS)) {
   writeFileSync(pageUrl, bundledHtml);
 }
 
+writeFileSync(new URL('v2/stock.html', dist), researchStockPage(readFileSync(new URL('v2/replay/index.html', dist), 'utf8')));
+
 // 部署前掃描：dist 只能有允許的檔，且不得含資料或本機路徑。
-const ALLOWED = new Set([...WEB_FILES, ...writtenBundles, "index.html", "_headers", "_routes.json", "market-data-cloud.js",
+const ALLOWED = new Set([...WEB_FILES, ...writtenBundles, "index.html", "v2/stock.html", "_headers", "_routes.json", "market-data-cloud.js",
   "apply/index.html", "apply/apply.js", "apply/account.css", "admin/index.html", "admin/admin.js", "admin/account.css",
   "gemini/index.html", "gemini/gemini.js", "gemini/account.css"]);
 const listed = [];

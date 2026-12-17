@@ -691,7 +691,11 @@
       try { access.health = Boolean((await getJson('/api/settings/data-health')).available); }
       catch (_) { access.health = false; }
       // 到價推播跟著自選股關注的開關（和原本自選股頁的鈴鐺同一個判斷）；/api/features 對站主不扣額度
-      try { access.notify = Boolean(global.WatchPush) && Boolean((await getJson('/api/features')).features?.watchlist_watch_v1); }
+      try {
+        const { features } = await getJson('/api/features');
+        access.notify = Boolean(global.WatchPush) && Boolean(features?.watchlist_watch_v1);
+        if (features?.research_desk_v2 === true) footLink('/v2/', '台股研究台 V2 · 切換與預設版本');
+      }
       catch (_) { access.notify = false; }
       // 浮板還沒打開才預設先看用量；使用者已經打開、選好的籤不去動它
       if (!dialog.open) current = 'usage';
@@ -710,6 +714,7 @@
     }
     renderTabs();
     // 資料更新提醒的推播點了會帶 #data-health 打開首頁：直接打開設定的這一籤
+    if (access.notify && global.location?.hash === '#notify') { current = 'notify'; open(); }
     if (access.health && global.location?.hash === '#data-health') { current = 'health'; open(); }
     if (access.models && global.location?.hash === '#ai-models') { current = 'models'; open(); }
   }

@@ -77,6 +77,8 @@ export const WEB_FILES = [
   "fund-distributions.js",
   // AI 產業鏈資金版圖（本人 2026-11-24，.scratch/ai-chain-map 票 01）：獨立一頁（開關 MARKET_ANA_CHAIN_MAP off／owner／all；關著時閘門擋這三個檔）
   "chain-map.html", "chain-map.css", "chain-map.js",
+  "v2/index.html", "v2/version.js", "v2/app.js", "v2/style.css", "v2/stock.css",
+  "v2/replay/index.html", "v2/replay/app.js", "v2/replay/style.css",
   "chain-roster.html", "chain-roster.css", "chain-roster.js",
 ];
 export const RETIRED = ["analysis-data.js", "chips-data.js", "dashboard-data.js", "detail-data.js", "plain-data.js", "market-data-local.js"];
@@ -174,6 +176,14 @@ export function bundlePageAssets(html, page, { readAsset, writeBundle, minifyCss
 // 檔案內容一變雜湊就變，瀏覽器才可以放心把舊的留著不重抓（閘門只對雜湊對得上的回應開快取，見 gate.js 的 cacheHashedAsset）。
 // 原本手動換的版本標籤（?v=20261120-desk71 之類）在本機照舊有用；上雲時由這裡蓋掉，忘了換標籤也不會讓人拿到舊檔。
 // page 是這一頁在 dist 裡的路徑（例如 "admin/index.html"），hashOf(路徑) 回那個檔的雜湊，不是 dist 裡的檔就回 null（外部網址、資料連結原樣不動）。
+export function researchStockPage(stock) {
+  if (!stock.includes('id="book"') || !stock.includes('src="app.js"') || !stock.includes('href="style.css"')) {
+    throw new Error('原個股研究頁資源不完整');
+  }
+  return stock.replace('href="style.css"', 'href="/v2/replay/style.css"')
+    .replace('src="app.js"', 'src="/v2/replay/app.js"');
+}
+
 export function stampAssets(html, page, hashOf) {
   const dir = page.includes("/") ? page.slice(0, page.lastIndexOf("/") + 1) : "";
   return html.replace(/\b(href|src)="([^"?#:]+\.(?:css|js))(?:\?[^"#]*)?"/g, (whole, attribute, file) => {

@@ -23,6 +23,14 @@
     } catch (_) { /* feature gate 讀取失敗時維持 default-off */ }
   }
   // AI 產業鏈資金版圖的入口：開關對這個人開著才出現（關著時那一頁對他是 404，不留一顆點了找不到的鍵）
+  if (features.research_desk_v2 === true) {
+    try {
+      if (localStorage.getItem('market-start-version') === 'last') {
+        document.cookie = 'market-entry=; Path=/; Max-Age=0; SameSite=Lax';
+      }
+      localStorage.setItem('market-last-version', 'v1');
+    } catch (_) { /* 禁用瀏覽器儲存時仍開經典版 */ }
+  }
   const chainMapEntry = document.getElementById('chainMapEntry');
   if (chainMapEntry) chainMapEntry.hidden = !features.chain_map_v1;
   const root = document.documentElement;

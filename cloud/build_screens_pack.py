@@ -41,7 +41,34 @@ def allowed_variants(key: str) -> tuple[tuple[int, ...], tuple[str, ...]]:
     return days, sides
 
 
-def build_pack(snapshot_root: Path) -> dict[str, Any]:
+def _research(root: Path, day: str, refresh_nav: bool) -> dict:
+    from research_daily import SCHEMA, from_market
+    from research_nav import from_archive, refresh
+
+    result = {'schema': SCHEMA, 'day': day, 'market': None, 'nav': None, 'errors': []}
+    archive = root / 'data/research-nav'
+    if refresh_nav:
+        try:
+            refresh(archive, day)
+        except Exception as error:
+            result['errors'].append(f'nav_refresh:{type(error).__name__}')
+    for key, load in [('market', lambda: from_market(root, day)), ('nav', lambda: from_archive(archive, day))]:
+        try:
+            value = load()
+            json.dumps(value, allow_nan=False)
+            result[key] = value
+        except Exception as error:
+            # 選配來源不能阻止 V1 發行，也不把來源內容或路徑送到公開日誌。
+            categories = {'歷史交易日不完整':'calendar_incomplete', '無同日行情':'sessions_mismatch', '工作集尚未封存':'unsealed',
+                          '指數表不完整':'index_shape', '指數日期異常':'index_date',
+                          '行情或還原事件未就緒':'inputs_not_ready', '當月日線未對齊':'period_mismatch',
+                          '清單雜湊不符':'manifest_hash', '原件雜湊不符':'source_hash'}
+            reason = categories.get(str(error), type(error).__name__)
+            result['errors'].append(f'{key}:{reason}')
+    return result
+
+
+def build_pack(snapshot_root: Path, *, research_root: Path | None = None, refresh_nav=False) -> dict[str, Any]:
     snapshot_root = Path(snapshot_root)
     # build 期間同一份封存會被讀很多次；只在這個行程內快取（讀取時仍驗雜湊）。
     original_latest = market_screens_publish.latest_batch
@@ -103,6 +130,8 @@ def build_pack(snapshot_root: Path) -> dict[str, Any]:
         "membership": membership,
         "industry_by_code": {code: industry for code, industry in sorted(industry_by_code.items()) if industry is not None},
     }
+    if research_root is not None and pack['data_date']:
+        pack['research'] = _research(research_root, pack['data_date'], refresh_nav)
     pack["pack_sha256"] = hashlib.sha256(_dump({k: v for k, v in pack.items() if k not in ("built_at",)}).encode("utf-8")).hexdigest()
     return pack
 
@@ -113,7 +142,10 @@ def main() -> int:
                         help="market_screens_publish 的封存根目錄；驗證時指向 .tmp")
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
     args = parser.parse_args()
-    pack = build_pack(args.snapshot_root)
+    import os
+    pack = build_pack(args.snapshot_root, research_root=ROOT,
+                      refresh_nav=os.getenv('MARKET_ANA_RESEARCH_NAV') == 'on')
+    research = pack.get('research', {})
     text = json.dumps(pack, ensure_ascii=False, separators=(",", ":"))
     if "C:\\Users" in text or "C:/Users" in text:
         raise SystemExit("資料包含本機絕對路徑，停止")
@@ -121,6 +153,8 @@ def main() -> int:
     args.out.write_text(text, encoding="utf-8")
     print(json.dumps({"out": args.out.name, "bytes": len(text.encode("utf-8")), "data_date": pack["data_date"],
                       "screens": len(pack["screens"]), "membership": len(pack["membership"]),
+                      'research_market': bool(research.get('market')), 'research_nav': bool(research.get('nav')),
+                      'research_errors': research.get('errors', []),
                       "industry_codes": len(pack["industry_by_code"]), "pack_sha256": pack["pack_sha256"]},
                      ensure_ascii=False))
     return 0

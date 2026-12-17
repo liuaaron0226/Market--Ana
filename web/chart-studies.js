@@ -641,7 +641,7 @@
     _drawVolume(context, width, height, range) {
       const { candles, start, end, geo } = range;
       const top = TITLE_STRIP_PX;
-      const bottom = height - 14;
+      const bottom = height - (height < 66 ? 3 : 14);
       const plotHeight = Math.max(1, bottom - top);
       const key = this.volumeField;
       let maximum = 0;
@@ -670,6 +670,10 @@
         if (!finite(value) || value < 0) continue;
         const x = geo.l + geo.step * (index - start + 0.5);
         const barHeight = value === 0 ? 0 : Math.max(1, value / scale * plotHeight);
+        if (this.chart.opts?.periodStudies && key === 'volume') {
+          const { open, close } = candles[index];
+          context.fillStyle = token(this, close > open ? '--up' : close < open ? '--down' : '--dim');
+        }
         if (barHeight > 0) context.fillRect(x - barWidth / 2, bottom - barHeight, barWidth, barHeight);
       }
       context.restore();
@@ -684,7 +688,7 @@
         axisText(context, unitLabel, top - 18);
         axisText(context, this.volumeKind === 'volume' ? formatNumber(maximum / 1000, 1) : formatNumber(maximum, 1), top - 5);
         context.textBaseline = 'bottom';
-        axisText(context, '0', height - 2);
+        if (height >= 66) axisText(context, '0', height - 2);
       }
 
       if (maximum === 0) {
@@ -716,7 +720,7 @@
 
     _drawInstitutional(context, width, height, range, kind) {
       const top = TITLE_STRIP_PX;
-      const bottom = height - 12;
+      const bottom = height - (height < 66 ? 3 : 12);
       let amplitude = 0;
       for (let index = range.start; index < range.end; index += 1) {
         const value = range.candles[index] && range.candles[index][kind];
@@ -743,7 +747,7 @@
       context.textAlign = 'left'; context.textBaseline = 'middle';
       const axisText = this._axisText(width, range.geo);
       axisText(context, institutionalText(amplitude, this.volumeKind, true), top + 3);
-      axisText(context, '0', middle);
+      if (height >= 66) axisText(context, '0', middle);
       axisText(context, `−${institutionalText(amplitude, this.volumeKind, true)}`, bottom - 3);
       this._drawCrosshair(context, height, range);
       const level = { top, bottom, textAt: at => {
@@ -783,7 +787,7 @@
     _drawMacd(context, width, height, range) {
       const macd = Array.isArray(this.chart.macd) ? this.chart.macd : [];
       const top = TITLE_STRIP_PX;
-      const bottom = height - 12;
+      const bottom = height - (height < 66 ? 3 : 12);
       let amplitude = 0;
       let hasReady = false;
 
@@ -841,7 +845,7 @@
       context.textBaseline = 'middle';
       const axisText = this._axisText(width, range.geo);
       axisText(context, formatNumber(amplitude / 1.1, 1), top + 2);
-      axisText(context, '0 零線', zeroY);
+      if (height >= 66) axisText(context, '0 零線', zeroY);
       axisText(context, `−${formatNumber(amplitude / 1.1, 1)}`, bottom - 2);
 
       if (!hasReady) {
@@ -870,7 +874,7 @@
     // KD／RSI 共用：固定 0～100 縱軸，畫參考虛線與一到兩條指標線；暖機中的點不畫成 0。
     _drawOscillator(kind, context, width, height, range, series, lines, refs, emptyText) {
       const top = TITLE_STRIP_PX;
-      const bottom = height - 12;
+      const bottom = height - (height < 66 ? 3 : 12);
       const y = value => bottom - value / 100 * (bottom - top);
       let hasReady = false;
       context.save();
@@ -1081,7 +1085,7 @@
     }
 
     draw() {
-      const daily = this.chart.unit === '日';
+      const daily = this.chart.unit === '日' || (this.chart.opts?.periodStudies === true && ['週','月'].includes(this.chart.unit));
       this.debugPicked = [];
       this.debugCross = null;
       this.notice.hidden = daily;
@@ -1106,7 +1110,7 @@
       this._style = getComputedStyle(document.documentElement);
       this._colors = new Map();
       const width = this._mainWidth();
-      const height = width >= 760 ? 132 : 116;
+      const height = this.chart.opts?.studyHeight?.() ?? (width >= 760 ? 132 : 116);
       const range = this._range();
       this._ensureOscillators(range.candles);
       const selectedIndex = this._selectedIndex(range);

@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="zh-Hant" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>台股研究台</title>
+
+<link rel="stylesheet" href="style.css">
+<script src="/v2/version.js"></script>
+
+</head>
+<body>
+<div id="replayBar"><a href="/v2/">‹ 返回研究台</a><span>研究資料 · 非即時</span><a href="/v2/#portfolio">帳戶持股 ›</a></div>
+<p id="loadMessage" role="status">載入歷史研究資料…</p>
+<dialog class="paper" id="studyProof" aria-labelledby="proofTitle"><form method="dialog"><button class="key" id="closeProof" aria-label="關閉驗證">×</button></form><h2 id="proofTitle"></h2><div id="proofBody"></div></dialog>
+<dialog id="pulse" class="paper" aria-labelledby="pulseTitle"><form method="dialog"><button class="key" aria-label="關閉明細">×</button></form><h2 id="pulseTitle"></h2><div id="pulseBody"></div></dialog>
+<header id="mast">
+  <div class="wordmark"><svg aria-hidden="true" viewBox="0 0 36 36"><path fill="#8c3b19" d="M2 23l16 8 16-8v4l-16 8-16-8z"/><path fill="#c36025" d="M2 16l16 8 16-8v4l-16 8-16-8z"/><path fill="#a7461c" d="M2 9l16 8 16-8v4l-16 8-16-8z"/><path fill="#da833d" d="M2 9l16-8 16 8-16 8z"/><path fill="#f0b364" d="M2 9l16-8v16z"/></svg>台股研究台</div>
+  <nav id="routes" aria-label="研究台">
+    <button data-route="atlas" aria-current="page"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 4h16v16H4zM4 10h16M12 10v10M12 15h8"/></svg><span class="routeText">產業鏈</span></button>
+    <button data-route="ideas"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m16 8-2.5 5.5L8 16l2.5-5.5z"/></svg><span class="routeText">機會</span></button>
+    <button data-route="market"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 6v13m7-16v14m7-12v16M3 9h4v6H3zM10 6h4v7h-4zM17 11h4v6h-4z"/></svg><span class="routeText">市場</span></button>
+    <button data-route="watch"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 12h18M12 11v3"/></svg><span class="routeText">模擬</span><span id="alerts"></span></button>
+  </nav>
+</header>
+<main id="desk" hidden>
+  <header id="deskHeader"><h1></h1><div><b id="deskDate" hidden></b><span id="dateKey"></span></div></header>
+  <div id="deskBody"></div>
+  <footer>歷史回放　<span class="atlasRange"></span>　<button id="deskInfo">資料說明</button></footer>
+</main>
+<div class="app">
+  <header class="top" id="top">
+    <div class="brand"><h1>AI 產業鏈</h1><small id="atlasStamp"></small></div>
+    <div class="seg" id="seg" role="tablist" aria-label="指標">
+      <i class="thumb" aria-hidden="true"></i>
+      <button type="button" role="tab" data-m="tw" aria-selected="true" aria-label="台股成交金額占比">台股成交</button>
+      <button type="button" role="tab" data-m="foreign" aria-selected="false" aria-label="外資買賣超">外資</button>
+      <button type="button" role="tab" data-m="trust" aria-selected="false" aria-label="投信買賣超">投信</button>
+<button type="button" role="tab" data-m="us" aria-selected="false" aria-label="美股成交金額占比">美股成交</button>
+      <button type="button" id="mode" aria-haspopup="dialog" aria-controls="picker" aria-expanded="false"><span id="modeLabel">更多</span></button>
+    </div>
+    <div class="search" id="search">
+      <input id="q" type="search" placeholder="公司名稱或代號" autocomplete="off" enterkeyhint="search" aria-label="搜尋公司名稱或代號">
+      <button class="key icon" id="searchKey" type="button" aria-label="搜尋公司名稱或代號"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg></button>
+      <div class="results" id="results" hidden></div>
+    </div>
+  </header>
+  <div id="basis" hidden></div><main class="stage">
+    <div class="left">
+      <section class="view" id="view" aria-label="AI 產業鏈資金版圖">
+        <canvas id="cv"></canvas>
+        <div class="tags" id="tags" aria-hidden="true"></div>
+        <div class="legend" id="legend" hidden><span>買超</span><span>賣超</span></div>
+        <button class="key pill" id="pill" type="button" hidden></button>
+      </section>
+      <section class="dock" id="dock" hidden>
+        <div class="dock-row">
+          <button class="key ink play" id="play" type="button" aria-label="播放">
+            <svg class="i-play" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.2v13.6a1 1 0 0 0 1.5.86l11-6.8a1 1 0 0 0 0-1.72l-11-6.8A1 1 0 0 0 8 5.2z"/></svg>
+            <svg class="i-pause" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4.2" height="14" rx="1.2"/><rect x="13.8" y="5" width="4.2" height="14" rx="1.2"/></svg>
+          </button>
+          <output class="month" id="month"></output><button id="about" aria-label="版圖資料說明">說明</button><button class="key" id="currentMonth">本月</button>
+          <div class="steps">
+            <button class="key" id="prev" type="button" aria-label="上一月"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 6l-6 6 6 6"/></svg></button>
+            <button class="key" id="next" type="button" aria-label="下一月"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 6l6 6-6 6"/></svg></button>
+          </div>
+        </div>
+        <div class="track" id="track" role="slider" tabindex="0" aria-label="月份">
+          <div class="well"><div class="in" id="trackIn"><div class="void" id="void" hidden></div><svg id="wave" viewBox="0 0 690 34" preserveAspectRatio="none" aria-hidden="true"></svg><div class="head" id="head"></div></div></div>
+          <div class="years" id="years" aria-hidden="true"></div>
+        </div>
+      </section>
+    </div>
+    <aside class="side">
+      <div class="slot" id="slot"><div class="clip" id="slotIn"></div></div>
+      <section class="rank slab" id="rankCard">
+        <header><h2 id="rankTitle"></h2><span id="rankMonth"></span></header>
+        <ol id="rank"></ol>
+      </section>
+
+    </aside>
+  </main>
+</div>
+<div class="sheet" id="sheet" data-state="hidden"><div id="sheetIn"></div></div>
+
+<dialog id="picker" aria-labelledby="pickTitle">
+  <header><h2 id="pickTitle">觀察模式</h2><button id="pickerClose" class="key" aria-label="關閉選單">×</button></header>
+  <button data-choice="chg"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 4v16m12-16v16M3 8h6v7H3zm12-2h6v6h-6z"/></svg>漲跌 <small>單月股價變化</small></button>
+  <button data-choice="rev"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 20h18M5 16v-4h2v4m4 0V8h2v8m4 0V4h2v12"/></svg>營收 <small>月營收年增率</small></button>
+  <button data-choice="pe"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h16M4 18h16M4 12h5m6 0h5"/><circle cx="12" cy="12" r="3"/></svg>估值 <small>本益比</small></button>
+  <button data-choice="mom"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m3 17 6-6 4 3 8-9m-6 0h6v6"/></svg>動能 <small>近三個月漲跌</small></button>
+</dialog>
+<dialog id="info" class="paper" aria-label="資料說明">
+  <form method="dialog"><button class="key" aria-label="關閉">×</button></form>
+  <h2>歷史回放</h2>
+  <p class="atlasRange"></p>
+  <p>沿用固定的 AI 產業鏈名單回看，並非歷年成分。台股與美股成交占比分開計算，美股為月線估算。成交額不代表資金淨流入。</p>
+  <p>外資（含陸資及外資自營商）與投信分別計算。估計淨額為每天淨買賣股數乘當日收盤價，再按期間加總，單位為億元。2025.11 起提供。紅為買超，綠為賣超。籌碼頁可切換實際淨股數。</p>
+  <p>漲跌、營收年增和三個月動能按幅度大小分配面積，正負看數字與顏色；估值按本益比倍數。產業與環節取有資料公司的中位數，個股用自身數值，僅計主要環節。這四種模式先保留文字空間，再按幅度或倍數的平方根分配剩餘空間，避免單一極端值擠住其他格。面積不代表等比例。— 為缺資料。部分股票未涵蓋完整期間。</p>
+  <p>價格來自證交所與櫃買中心，採未還原收盤價，未計配息、分割與成本。財報依公開資訊觀測站彙總及保守可用日篩選，可能含事後修訂，非原始公告版本。</p>
+  <details><summary>市場統計與圖表</summary><p>證交所、櫃買中心、期交所歷史資料。週、月 K 依已收錄日線彙整。市場廣度只計有足夠收盤紀錄的普通股，新高低與前 19 筆相比，漲跌家數只含有可比漲跌的股票。</p><p>成交額、期貨與融資取月底最後交易日，月均漲跌取兩個月末皆有報價的個股等權平均。市場頁法人採上市市場公布金額，不是版圖估計值。</p></details>
+  <p>本機研究示例，非即時行情或交易建議。</p>
+</dialog>
+<dialog id="peers" class="paper" aria-labelledby="peerTitle"></dialog>
+<dialog id="book" aria-label="個股研究">
+  <div id="lift">
+    <div id="grip">
+      <span class="notch"></span>
+      <div class="byline" id="role"></div>
+      <button id="return" class="key" aria-label="回到原位">×</button>
+      <div class="quote"><h2 id="company"></h2><strong id="price"></strong></div>
+      <div class="ticker"><span id="ticker"></span><span id="delta"></span></div>
+      <div id="smallPlot"></div>
+    </div>
+    <div id="brief"><div id="quickFacts"></div><div class="quickActions"><button class="key" id="follow">追蹤</button><button class="key ink" id="more">深入研究　↑</button></div></div>
+    <div id="study" hidden>
+      <div id="studyStamp"></div>
+      <nav id="tabs" aria-label="研究分類"><button>總覽</button><button>技術</button><button>基本面</button><button>籌碼</button><button>同業</button><button>消息</button></nav>
+      <div id="studyScroll">
+        <section id="page"></section>
+      </div>
+    </div>
+  </div>
+</dialog>
+
+<script src="/chart-studies.js"></script>
+<script src="/chart-drawings.js"></script>
+<script src="/kchart.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

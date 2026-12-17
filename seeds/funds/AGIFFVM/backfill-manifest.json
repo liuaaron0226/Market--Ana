@@ -89,6 +89,19 @@
       "read_at": "2026-11-24T09:04:08.812Z",
       "format": "原始回應全文（未改動）",
       "sha256": "f765d555ce455bc472b0c1a50e277401fd62c14433dc56d8ae7d83abcacd0e68"
+    },
+    {
+      "file": "nav-backfill-2.csv",
+      "kind": "nav",
+      "page_url": "https://www.fundclear.com.tw/fund-basic-info?site=offshore&key=AGIF-FVM&tab=fund-nav",
+      "page_action": "基金淨值頁：核對完整基金級別及 12/03、12/04、12/07 相鄰列，只取缺日原值。",
+      "read_at": "2026-12-17T20:15:31.739711+08:00",
+      "page_sha256": "2739579552daea311afb55bbcf30e0c45ed8dde61bd34ced26c5bcd16c58b7e3",
+      "rendered_text_sha256": "10dd55bca14e6410ea3082b0538f34320f9befd7f2f2262fd97b1d40a4699813",
+      "first": "2026-12-04",
+      "last": "2026-12-04",
+      "rows": 1,
+      "sha256": "aa62c0fe2d8c42539652b4186480397e86913083fac63cd6da02fba2ed5b087f"
     }
   ]
 }

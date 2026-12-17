@@ -4,6 +4,7 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { extname } from "node:path";
 import { handle } from "../lib/gate.js";
+import { RESEARCH_OBJECT } from "../lib/research-replay.js";
 import { fakeD1, makeIssuer, claims, fetchJwks, TEAM, MAIN_AUD, APPLY_AUD, OWNER } from "./helpers.js";
 import marketPack from "../functions/_market-pack.js";
 import stockPack from "../functions/_stock-pack.js";
@@ -22,6 +23,15 @@ if (process.env.JOURNEY_MODEL_STATE) env.STATE = { get: async key => {
 } };
 // 一個入口（本人 2026-11-20）：JOURNEY_ACCESS=single 模擬「申請頁那個 Access 應用已經移除」——整站只發主站的憑證，
 // 設定裡也沒有 APPLY_AUD。沒設時照舊是兩個應用（/apply 發申請頁的憑證，其他路徑發主站的）。
+if (process.env.MARKET_ANA_RESEARCH_V2) env.MARKET_ANA_RESEARCH_V2 = process.env.MARKET_ANA_RESEARCH_V2;
+if (process.env.JOURNEY_RESEARCH_REPLAY) {
+  const other = env.STATE;
+  env.STATE = { get: async key => {
+    if (key !== RESEARCH_OBJECT) return other ? other.get(key) : null;
+    const bytes = await readFile(`${process.env.JOURNEY_RESEARCH_REPLAY}/${RESEARCH_OBJECT}`);
+    return { size: bytes.length, arrayBuffer: async () => Uint8Array.from(bytes).buffer };
+  } };
+}
 const singleAccess = process.env.JOURNEY_ACCESS === "single";
 if (singleAccess) delete env.APPLY_AUD;
 // 主力分點（本人 2026-11-24，.scratch/broker-branches 票 01）的本機預覽：MARKET_ANA_BROKER_BRANCHES=owner 打開開關；
@@ -78,6 +88,7 @@ const pushFetch = async (url) => { pushed.push(String(url)); console.log(`push �
 const fixedNow = process.env.JOURNEY_NOW ? Date.parse(process.env.JOURNEY_NOW) : null;
 const deps = { fetchImpl: fetchJwks(issuer.jwks), now: () => fixedNow ?? Date.now(), marketPack, stockPack, screensPack, comparePack, chainMap, rate,
   pushFetch };
+if (env.MARKET_ANA_RESEARCH_V2) deps.quoteFetch = async () => { throw new Error('journey-offline'); };
 // 分時旅程（本人 11-18）：JOURNEY_LIVE_FIXTURE 指向一個 JSON（{ stock: 個股即時回應, index: 大盤即時回應 }），每次請求重讀，
 // 旅程中途改檔就能換成盤中／盤後。沒設時照舊連真的即時服務。
 // 沒給假即時資料時：個股即時服務一律「暫時沒有」，旅程不去問真的證交所／富果（60 分K 的 /hourly 也會叫它拿今天的那幾根）
