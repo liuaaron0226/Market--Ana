@@ -287,6 +287,11 @@
     fingerSlop(pointerType) { return Boolean(this.drawings) && pointerType !== 'mouse'; }
     bindCanvas(c) {
       let drag = null; const pts = new Map();
+      const pinchDistance = () => {
+        const [a, b] = pts.values();
+        const dx = a.x - b.x;
+        return Math.max(20, this.opts?.twoAxisPinch ? Math.hypot(dx, a.y - b.y) : Math.abs(dx));
+      };
       const geo = () => this.geo;
       c.addEventListener('pointerdown', e => {
         c.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -308,7 +313,7 @@
         if (pts.size === 2 && this.geo) {
           const xs = [...pts.values()].map(point => point.x), g = this.geo;
           const anchor = g.start + ((xs[0] + xs[1]) / 2 - rect.left - g.l) / g.step;
-          drag = { kind: 'pinch', pinch: Math.max(20, Math.abs(xs[0] - xs[1])), count: this.view.count, anchor, hadPinch: true };
+          drag = { kind: 'pinch', pinch: pinchDistance(), count: this.view.count, anchor, hadPinch: true };
         }
         // 兩點畫線點了第一下之後：手指一按下去，預覽線就跟到手指的位置（手機沒有游標可以先移過去）。
         if (c === this.canvas && this.drawings && this.drawings.trackPointer(e.clientX - rect.left, e.clientY - rect.top)) this.draw();
@@ -328,7 +333,7 @@
         }
         if (c === this.canvas && this.drawings) this.drawings.trackPointer(x, e.clientY - rect.top); // 預覽線跟著游標或手指
         if (drag?.kind === 'pinch' && pts.size === 2) {
-          const xs = [...pts.values()].map(point => point.x); const d = Math.max(20, Math.abs(xs[0] - xs[1]));
+          const xs = [...pts.values()].map(point => point.x); const d = pinchDistance();
           const ratio = ((xs[0] + xs[1]) / 2 - rect.left - g.l) / g.pw;
           this.busy = true; this.view.count = drag.count * drag.pinch / d; this.clamp();
           // 錨點那一根要落在中點：start＋count×ratio＝anchor，所以 end＝anchor＋count×(1−ratio)。
@@ -486,6 +491,16 @@
       const pad = (hi - lo) * .07 || 10; lo -= pad; hi += pad;
       Object.assign(this.geo, { t, ph, lo, hi });
       const y = v => t + (hi - v) / (hi - lo) * ph;
+      const zone = this.opts.densityBand?.(this.candles, start, end);
+      if (zone && zone.high >= lo && zone.low <= hi) {
+        const top = y(Math.min(hi, zone.high)), bottom = y(Math.max(lo, zone.low));
+        x.save();
+        x.fillStyle = 'rgba(217, 150, 36, .25)';
+        x.fillRect(l, top, pw, Math.max(2, bottom - top));
+        x.fillStyle = '#a46a10';
+        x.fillRect(l, top, 3, Math.max(2, bottom - top));
+        x.restore();
+      }
       // fitCandles：範圍外的判斷線（'up' 在上面、'down' 在下面）不畫線，價籤貼在上下緣
       const outside = v => (v > hi ? 'up' : v < lo ? 'down' : '');
       const line = css('--line'), dim = css('--faint'), ink = css('--ink'), up = css('--up'), dn = css('--down');
@@ -543,7 +558,12 @@
         const intraday = bySecond || this.unit !== '60分' && this.unit.endsWith('分');
         if (intraday) { if (i % every === 0) { x.fillStyle = dim; x.fillText(c.t.slice(11, bySecond ? 19 : 16), l + step * i, H - macdH - gapH - 6); } return; }
         const key = this.unit === '月' ? c.t.slice(0, 4) : this.unit === '週' ? c.t.slice(0, 7) : this.unit === '60分' ? c.t.slice(0, 10) : c.t.slice(0, 7);
-        if (key !== lastKey && i % every === 0) { lastKey = key; x.fillStyle = dim; x.fillText(this.unit === '月' ? key : this.unit === '60分' ? c.t.slice(5, 10) : c.t.slice(2, 7).replace('-', '/'), l + step * i, H - macdH - gapH - 6); }
+        if (key !== lastKey && i % every === 0) {
+          lastKey = key;
+          const label = this.unit === '月' ? key : this.unit === '60分' ? c.t.slice(5, 10) : c.t.slice(2, 7).replace('-', '/');
+          const left = this.opts.periodStudies ? Math.min(l + step * i, l + pw - x.measureText(label).width - 2) : l + step * i;
+          x.fillStyle = dim; x.fillText(label, left, H - macdH - gapH - 6);
+        }
       });
       // 判斷線
       const sortedOv = [...this.overlays].sort((a, b2) => b2.value - a.value);

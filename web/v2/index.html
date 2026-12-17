@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <title>台股研究台 V2</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="stock.css">
+  <script src="version.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header>
+    <a class="brand" href="#market"><svg aria-hidden="true" viewBox="0 0 36 36"><path fill="#8c3b19" d="M2 23l16 8 16-8v5l-16 8-16-8z"/><path fill="#c36025" d="M2 15l16 8 16-8v5l-16 8-16-8z"/><path fill="#e9a05d" d="M2 11l16-8 16 8-16 8z"/></svg>台股研究台 <small>V2</small></a>
+    <nav aria-label="研究台" data-desk-nav>
+      <a id="mapRoute" href="#atlas"><svg viewBox="0 0 24 24"><path d="M3 4h18v16H3zM12 4v16M3 11h9m0 3h9"/></svg>產業鏈</a>
+      <a href="#ideas"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m16 8-3 5-5 3 3-5z"/></svg>機會</a>
+      <a href="#market" aria-current="page"><svg viewBox="0 0 24 24"><path d="M5 3v4m0 10v4m7-19v3m0 9v6m7-16v7m0 7v4M3 7h4v10H3zM10 5h4v9h-4zM17 11h4v7h-4z"/></svg>市場</a>
+      <a href="#portfolio"><svg viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="14" rx="3"/><path d="M8 7V4h8v3M2 13h20m-10-2v4"/></svg>持股</a>
+      <a href="#settings"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h4m4 0h10M3 12h10m4 0h4M3 18h4m4 0h10"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="9" cy="18" r="2"/></svg>設定</a>
+    </nav>
+  </header>
+  <main>
+    <div class="line"><h1 id="title">市場環境</h1><button id="refresh" hidden>重新整理</button></div>
+    <p id="status" role="status">正在確認研究台權限…</p>
+    <section id="atlas" aria-label="AI 產業鏈" hidden></section>
+    <section id="settings" hidden>
+      <div class="prefsColumn">
+        <section class="sheet">
+          <h2 id="paletteTitle">浮雕配色</h2>
+          <div id="palettes" role="group" aria-labelledby="paletteTitle"></div>
+          <small id="paletteStatus" role="status"></small>
+          <label class="settingRow">減少動態效果<input id="motion" type="checkbox"></label>
+        </section>
+        <section class="sheet">
+          <h2>個股技術圖</h2>
+          <fieldset><legend>預設均線</legend><div class="options" id="movingAverages"></div></fieldset>
+          <fieldset><legend>預設副圖 · 最多三項</legend><div class="options" id="indicators"></div></fieldset>
+          <small id="chartStatus" role="status"></small>
+        </section>
+      </div>
+      <div class="prefsColumn">
+        <section class="sheet">
+          <h2>帳戶與通知</h2>
+          <div class="settingRow">使用權限<b id="accessLevel">確認中</b></div>
+          <a class="settingRow" id="accountLink" href="/admin/" hidden>帳號與權限管理 <span>›</span></a>
+          <a class="settingRow" id="notifyLink" href="/?classic=1#notify" hidden>到價推播設定 <span>›</span></a>
+          <a class="settingRow" id="portfolioLink" href="/portfolio.html" hidden>持股與自選管理 <span>›</span></a>
+          <small id="accountNote"></small>
+        </section>
+        <section class="sheet">
+          <h2>版本</h2>
+          <label class="settingRow">預設首頁<select id="start"><option value="v1">經典版 V1</option><option value="v2">研究台 V2</option><option value="last">上次使用的版本</option></select></label>
+          <small id="preference" role="status"></small>
+          <a class="settingRow" id="classicLink" href="/?classic=1">切回經典版 V1 <span>›</span></a>
+        </section>
+        <section class="sheet"><h2>資料更新</h2><div id="health" role="status"></div></section>
+      </div>
+    </section>
+    <section id="market" hidden>
+      <div class="sheet overview">
+        <section class="marketMain">
+          <div class="marketHero">
+            <div class="line"><h2>加權指數</h2><small id="asOf"></small></div>
+            <div class="line indexQuote"><strong id="close"></strong><b id="delta"></b></div>
+            <div id="dailyRange" hidden></div>
+          </div>
+          <div class="switch" aria-label="大盤解讀"><button data-lens="price" aria-pressed="true">技術面</button><button data-lens="flow" aria-pressed="false">資金</button><button data-lens="brief" aria-pressed="false">盤勢解讀</button><button data-lens="news" aria-pressed="false">消息</button></div>
+          <div id="panel"></div>
+        </section>
+        <section class="side"><h2>籌碼與資金</h2><div id="signals"></div></section>
+      </div>
+    </section>
+    <section id="ideas" hidden>
+      <div class="sheet overview">
+        <section><div class="line"><h2>五策略選股</h2><small id="ideaDay"></small></div><div id="picks"></div><button class="historyLink" data-study="stock" aria-haspopup="dialog">本月走勢 ›</button></section>
+        <section class="side"><div class="line"><h2>主動 ETF 前五</h2><button class="historyLink" data-study="funds" aria-haspopup="dialog">歷史研究 ›</button></div><div id="navRanks"></div></section>
+      </div>
+    </section>
+    <section id="portfolio" hidden>
+      <div class="sheet portfolio"><div class="line"><h2>帳戶清單</h2><a href="/portfolio.html">管理清單 ›</a></div>
+        <div class="switch"><button data-list="holdings" aria-pressed="true">我的持股</button><button data-list="watchlist" aria-pressed="false">自選觀察</button></div><div id="positions"></div>
+      </div>
+    </section>
+    <dialog id="chipDetail" aria-labelledby="chipTitle">
+      <div class="line"><h2 id="chipTitle"></h2><form method="dialog"><button aria-label="關閉明細">×</button></form></div>
+      <div id="chipBody"></div>
+    </dialog>
+  </main>
+</body></html>

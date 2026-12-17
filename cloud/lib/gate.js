@@ -13,8 +13,9 @@ import { defaultLiveQuoteService } from "./live-quotes.js";
 import { fetchTickPage } from "./live-ticks.js";
 import { loadHourly, withToday } from "./hourly-candles.js";
 import { defaultIndexLiveService } from "./index-live.js";
-import { analysisHidden, brokerBranchesVisible, chainMapVisible, impactWatchVisible, indexIntradayVisible, liveChartsVisible, liveQuotesVisible, marketBriefVisible, marketNewsVisible, policyForViewer, releasePolicy, stockEtfsVisible, stockFactsVisible, stockFundsVisible, stockSignalsVisible } from "./release-policy.js";
+import { researchDeskVisible, analysisHidden, brokerBranchesVisible, chainMapVisible, impactWatchVisible, indexIntradayVisible, liveChartsVisible, liveQuotesVisible, marketBriefVisible, marketNewsVisible, policyForViewer, releasePolicy, stockEtfsVisible, stockFactsVisible, stockFundsVisible, stockSignalsVisible } from "./release-policy.js";
 import { isOwnerEmail } from "./owner.js";
+import { researchReplay } from "./research-replay.js";
 import { CODE_PATTERN, CODE_RE, isExchangeCode } from "./codes.js";
 import { FORECAST_PATH, handleForecastApi } from "./forecast.js";
 import { WATCH_PATH, handleWatchApi } from "./watch.js";
@@ -796,6 +797,23 @@ function screenKey(params, pack) {
   return `${keys[0]}|${day}|${side}|${flag}`;
 }
 
+function dailyResearch({ screensPack, marketPack }) {
+  const analysis = marketPack?.overview?.analysis;
+  const day = analysis?.meta?.cutoff_date;
+  const research = screensPack?.research;
+  if (screensPack?.schema !== SCREENS_SCHEMA || research?.schema !== 'research-daily/v1'
+      || !/^\d{4}-\d\d-\d\d$/.test(day) || screensPack.data_date !== day || research.day !== day) {
+    return fail(503, '當日研究資料尚未就緒');
+  }
+  const { market, nav, schema } = research;
+  const close = analysis.daily?.find(row => row.date === day)?.close;
+  const matching = market?.day === day && Number.isFinite(close) && close > 0 && market.index_close === close;
+  const known = nav && /^\d{4}-\d\d-\d\d$/.test(nav.day) && nav.day <= day
+    && (nav.frequency === 'monthly' || (nav.frequency === 'daily' && nav.day === day))
+    && Date.parse(nav.fetched_at) <= Date.parse(day + 'T23:59:59.999+08:00');
+  return json(200, { schema, day, market: matching ? market : null, nav: known ? nav : null });
+}
+
 async function handleScreensApi(request, env, path, email, deps) {
   if (request.method !== "GET") throw new HttpError(405, "方法不允許");
   const pack = deps.screensPack;
@@ -1070,6 +1088,39 @@ export async function handle(request, env, next, deps = defaultDeps) {
       return await cacheHashedAsset(request, await next());
     }
 
+    if (path === '/' && request.method === 'GET' && !new URL(request.url).search && researchDeskVisible(env, isOwner)
+        && /(?:^|;\s*)market-entry=v2(?:;|$)/.test(request.headers.get('cookie') || '')) {
+      return new Response(null, { status: 302, headers: { location: '/v2/', 'cache-control': 'private, no-store' } });
+    }
+    // Match the asset namespace before passing any alias to the static server.
+    let assetPath;
+    try {
+      assetPath = decodeURIComponent(path).replace(/[\\/]+/g, '/');
+    } catch {
+      return fail(404, '找不到');
+    }
+    const researchPath = /^\/(?:v2|api\/research-desk)(?:[/.]|$)/i.test(assetPath);
+    if (isOwner && researchPath) {
+      if (assetPath !== path) return fail(404, '找不到');
+      if (!researchDeskVisible(env, isOwner)) return fail(404, "找不到");
+      if (request.method !== "GET" && request.method !== "HEAD") return fail(405, "方法不允許");
+      if (path === "/v2" || path === "/v2/replay") {
+        return new Response(null, { status: 302, headers: { location: path + "/", "cache-control": "no-store" } });
+      }
+      if (path === '/api/research-desk/replay' || path === '/api/research-desk/daily') {
+        if (request.method !== 'GET') return fail(405, '方法不允許');
+        const limited = await consumeMarket(env, email, deps);
+        if (limited) return limited;
+        if (path === '/api/research-desk/replay') return await researchReplay(env.STATE);
+        return dailyResearch(deps);
+      }
+      if (!path.startsWith('/v2/')) return fail(404, '找不到');
+      const asset = await next();
+      const response = new Response(asset.body, asset);
+      response.headers.set("cache-control", "private, no-store");
+      return response;
+    }
+
     const isAdmin = path === "/admin" || path.startsWith("/admin/") || path.startsWith("/api/admin/");
     const rosterApi = path === "/api/chain-roster";
     const rosterPage = /^\/chain-roster(?:\/|\.html|\.js|\.css)?$/.test(path);
@@ -1128,7 +1179,7 @@ export async function handle(request, env, next, deps = defaultDeps) {
     }
     const closed = friendAiClosed();
     if (closed) return closed;
-    if (rosterPage || rosterApi) return fail(404, "找不到");
+    if (researchPath || rosterPage || rosterApi) return fail(404, "找不到");
     if (isAdmin) return fail(403, "沒有管理權限");
     if (path === "/api/me") return json(200, { email, status, owner: false, logout_url: logoutUrl(env) });
     if (path === GEMINI_USAGE_PATH) return await handleGeminiUsageApi(request, env, deps, { isOwner: false });

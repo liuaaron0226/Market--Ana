@@ -69,10 +69,11 @@ const ALL_ON = {
   MARKET_ANA_STOCK_ETFS: "all", MARKET_ANA_STOCK_FUNDS: "all", MARKET_ANA_MARKET_NEWS: "all", MARKET_ANA_IMPACT_WATCH: "all", MARKET_ANA_FRIEND_AI: "on",
   // 本人 2026-11-24「全部功能都開放」之後開給全部的開關
   MARKET_ANA_MARKET_BRIEF: "all", MARKET_ANA_INDEX_INTRADAY: "all", MARKET_ANA_LIVE_QUOTES: "all", MARKET_ANA_BROKER_BRANCHES: "all",
-  MARKET_ANA_CHAIN_MAP: "all",
+  MARKET_ANA_CHAIN_MAP: "all", MARKET_ANA_RESEARCH_V2: "owner",
   FUGLE_API_KEY: "server-only-key",
 };
 const API_PATHS = [
+  "/api/research-desk/replay",
   "/api/me", "/api/features", "/api/settings/gemini-usage", "/api/settings/ai-models", "/api/settings/data-health", "/api/holdings/level",
   "/api/forecast/latest", "/api/forecast/summary", "/api/forecast/history", "/api/forecast/replay",
   "/api/friend-ai", "/api/friend-ai/key", "/api/friend-ai/consent", "/api/friend-ai/digest", "/api/friend-ai/stocks",
@@ -87,7 +88,7 @@ const API_PATHS = [
   "/api/admin/users", "/api/admin/users/p%40x.com/approve", "/api/admin/users/nobody%40x.com/approve", "/api/unknown", "/api/",
   "/analysis-data.js", "/chips-data.js", "/dashboard-data.js", "/detail-data.js", "/plain-data.js",
 ];
-const PAGE_PATHS = ["/", "/index.html", "/minimal.html", "/stock.html?code=2330", "/stock", "/portfolio.html", "/portfolio", "/admin", "/admin/",
+const PAGE_PATHS = ["/v2", "/v2/", "/v2/index.html", "/v2/replay/", "/v2/replay/index.html", "/", "/index.html", "/minimal.html", "/stock.html?code=2330", "/stock", "/portfolio.html", "/portfolio", "/admin", "/admin/",
   "/admin/index.html", "/gemini/", "/gemini/index.html", "/chain-map", "/chain-map.html", "/chain-roster", "/chain-roster.html", "/no-such-page", "/deep/er/page/", "/_headers", "/_routes"];
 const STATIC_PATHS = [...WEB_FILES.filter((f) => !f.endsWith(".html")).map((f) => "/" + f), "/admin/admin.js", "/admin/account.css",
   "/gemini/gemini.js", "/gemini/account.css", "/market-data-cloud.js", "/_routes.json", "/favicon.ico"];
@@ -162,7 +163,16 @@ test("掃描清單不是空轉：同一份清單換成已核准的人拿得到�
   await seed("ok@x.com", "approved");
   // 後台與 AI 產業鏈資金版圖只給站主：已核准的朋友拿到 403／404（各自的測試驗），不在這份清單的「拿得到」裡
   for (const path of [...PAGE_PATHS, ...STATIC_PATHS].filter((p) => !p.startsWith("/admin") && !p.startsWith("/chain-map") && !p.startsWith("/chain-roster"))) {
-    assert.equal(await (await req(path, { email: "ok@x.com" })).text(), "static-ok", path);
+    const result = await req(path, { email: "ok@x.com" });
+    if (path === '/v2' || path.startsWith('/v2/')) {
+      assert.equal(result.status, 404, path);
+      assert.notEqual(await result.text(), 'static-ok', path);
+      const ownerPage = await req(path, { email: OWNER });
+      if (path === '/v2') assert.equal(ownerPage.headers.get('location'), '/v2/');
+      else assert.equal(await ownerPage.text(), 'static-ok', path);
+    } else {
+      assert.equal(await result.text(), "static-ok", path);
+    }
   }
   deps.marketPack = { version: "v", overview: { analysis: {}, dashboard: {} }, details: {} };
   for (const path of ["/api/me", "/api/features", "/api/watchlist", "/api/market/overview"]) {
