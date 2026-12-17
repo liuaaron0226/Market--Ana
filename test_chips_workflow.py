@@ -12,8 +12,11 @@ class ChipsWorkflowTest(unittest.TestCase):
         workflow = yaml.load(source, Loader=yaml.BaseLoader)
         events = workflow['on']
         self.assertIn('workflow_dispatch', events)
-        self.assertIn({'cron': '*/10 7-13 * * 1-5'}, events['schedule'])
-        self.assertIn({'cron': '50 22 * * 0-5'}, events['schedule'])
+        # 盤後每十分鐘由 Worker 觸發；GitHub 只排每小時備援及晨間補抓。
+        self.assertCountEqual(events['schedule'], [
+            {'cron': '25 7-13 * * 1-5'},
+            {'cron': '50 22 * * 0-5'},
+        ])
         self.assertEqual(workflow['permissions'], {'contents': 'read'})
         self.assertEqual(workflow['concurrency'], {'group': 'chips-state-write', 'cancel-in-progress': 'false'})
         self.assertEqual(events['workflow_dispatch']['inputs']['dry_run']['default'], 'true')
