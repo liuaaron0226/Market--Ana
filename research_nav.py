@@ -333,6 +333,29 @@ def _parse(root, batch, cutoff, baseline=None):
     return result
 
 
+def archive_files(root: Path):
+    """只封存清單及其核對過的原件，不帶目錄中的其他檔案。"""
+    selected = set()
+    for pattern in ('manifest-*.json', 'daily-manifest-*.json'):
+        for path in root.glob(pattern):
+            require(path.is_file() and not path.is_symlink(), '清單位置不符')
+            text = path.read_text(encoding='utf8')
+            digest = hashlib.sha256(text.encode()).hexdigest()
+            require(path.stem.endswith('-'+digest[:12]), '清單雜湊不符')
+            doc = json.loads(text)
+            refs = [(row['file'],row['sha256']) for row in doc['sources']]
+            if pattern.startswith('manifest'):
+                method = doc['method']
+                require(method['url']==METHOD and method['sha256']==METHOD_SHA, '含息方法待核')
+                refs.append((method['localOriginal'], METHOD_SHA))
+            for filename, sha in refs:
+                require(not (root/filename).is_symlink(), '原件位置不符')
+                _verified(root, filename, sha)
+                selected.add(root/filename)
+            selected.add(path)
+    return sorted(selected)
+
+
 def from_archive(root: Path, cutoff: str):
     batch = max(_batches(root, 'manifest-*.json', cutoff), default=None)
     if not batch:

@@ -1,5 +1,12 @@
 # 研究台 V2｜兩版並行
 
+## 日更資料驗收與首次還原（優先於下方早期實作說明）
+
+- `daily_ingest.repair_closed_months` 使用上市行情 `source_days` 核對前五個已結束月份。若交易日漏列，向證交所重取指數與成交額兩份公開月檔，核對日期、收盤、原始回應 SHA-256 及既有收盤不被改寫，再更換工作集副本。`receipts/` 保留原始回應及換下的版本。盤初參考值必須與前交易日收盤一致，不能直接丟掉 09:00 的第一筆。原有大盤流程會按補正後的交易日再補五秒指數、三大法人、類股等原件。
+- `daily_update` 的 `build_dist` 另列 `research`。核對資料日、母體與個股最後日線、五策略結構、指數收盤及五種榜單各自日期、可知的主動 ETF 榜。完整日更乾跑有缺件時記失敗，不將頁面建置成功視為 V2 可發布。V1 的正式大盤降級與 V2 的驗收是兩件事。融資融券晚於收盤公布時需等實際原件，不要用前日數字補成當天。只重部署不會重算行情。
+- `data/research-nav` 由工作集封存已驗清單與引用原件，不打包無關檔。首次完整日更還原 `--with-research-nav`：工作集沒有目錄時才讀私有 `research-desk/nav/<NAV_BASELINE_SHA256>.tar.gz`，整包與個別原件都要驗證。該物件獨立於版圖回放；**必須先取得原件保存與上傳授權**。缺少首包時不偽造榜單，`MARKET_ANA_RESEARCH_NAV` 預設不抓新資料。月報按實際期別顯示，不當成當日淨值。不要提交或公開原件。
+- 測試 `python -B -X utf8 -m unittest test_research_release`；`RESEARCH_NAV_ROOT` 指向具備已核公會原件及收據的隔離目錄。使用既有 `test_daily_ingest`、`test_daily_update`、`test_state_sync`、`test_fund_compare` 及 V2 資料測試回歸。個股消息只採用原站 gate 可讀的新聞公告；本機記憶體測試身分不代表正式站權限。
+
 這是待發布的開發分支，不是線上狀態。沿用 `AGENTS.md` 及 `for-ai-maintainers.md` 的權限、資料和發布關卡。
 
 ## 12/17 更新｜統一導覽、版圖回放、設定（優先於下方舊入口）

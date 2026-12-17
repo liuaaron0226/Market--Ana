@@ -110,6 +110,7 @@ WORKING_SET: tuple[Item, ...] = (
     # 外資台指期部位（預測帳本 G 票）：期交所只開放查近三年，每天的原件全部保留、不得裁（每天兩個約 0.5 KB 的檔）。
     Item("data/foreign-futures"),
     Item("data/valuation-history/valuation.sqlite", kind="sqlite"),
+    Item("data/research-nav"),
     Item("data/valuation-history/twse/meta.json"),
     Item("data/fundamentals-history"),                        # 原件＋meta（load_history 要一對一），約 82 MB
     Item("data/listed-catalog/raw"),
@@ -321,6 +322,9 @@ def trim_daily_db(src: Path, dst: Path, keep_days: int, keep_codes: tuple[str, .
 
 
 def _tree_files(base: Path, item: Item) -> list[Path]:
+    if item.path == 'data/research-nav':
+        from research_nav import archive_files
+        return archive_files(base)
     files = sorted(p for p in base.rglob("*") if p.is_file() and not p.name.endswith(".partial"))
     if not item.recent_files:
         return files
@@ -340,6 +344,8 @@ def _tree_files(base: Path, item: Item) -> list[Path]:
 def _pack(root: Path, item: Item, scratch: Path) -> bytes | None:
     source = root / item.path
     if not source.exists():
+        return None
+    if item.path == "data/research-nav" and not any(source.glob("manifest-*.json")):
         return None
     if item.kind == "sqlite":
         target = scratch / (item.path.replace("/", "__"))
@@ -545,6 +551,37 @@ def restore(target: Path, store, *, previous: bool = False, only: tuple[str, ...
     return manifest
 
 
+NAV_BASELINE_SHA256 = '2c6a668a2ad4ca529e9fe1d876196ad8329c309d1fec5bcd64bf47933931247a'
+
+
+def restore_nav(target: Path, store) -> str:
+    """舊工作集沒有 NAV 時才載入固定私有原件，不替換已有的公會或每日批次。"""
+    from research_nav import archive_files
+    folder = target / 'data/research-nav'
+    if folder.exists():
+        return 'existing'
+    data = store.get(f'research-desk/nav/{NAV_BASELINE_SHA256}.tar.gz')
+    if data is None:
+        return 'missing'
+    if hashlib.sha256(data).hexdigest() != NAV_BASELINE_SHA256:
+        raise StateIntegrityError('主動 ETF 首批原件 SHA-256 不符')
+    folder.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=folder.parent) as scratch:
+        staged = Path(scratch) / 'nav'
+        staged.mkdir()
+        with tarfile.open(fileobj=io.BytesIO(data), mode='r:gz') as tar:
+            for entry in tar:
+                name = Path(entry.name)
+                if not entry.isfile() or name.parent != Path('data/research-nav') or entry.size > 8*1024*1024:
+                    raise StateIntegrityError('主動 ETF 首批原件路徑或大小不符')
+                with tar.extractfile(entry) as src, (staged/name.name).open('xb') as dest:
+                    shutil.copyfileobj(src, dest)
+        if not list(staged.glob('manifest-*.json')) or set(archive_files(staged)) != set(staged.iterdir()):
+            raise StateIntegrityError('主動 ETF 首批原件清單不符')
+        staged.rename(folder)
+    return 'restored'
+
+
 def remote_data_date(store) -> str | None:
     manifest = _remote_manifest(store)
     return manifest["data_date"] if manifest is not None else None
@@ -580,7 +617,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--previous", action="store_true", help="restore 改還原上一個資料日（manifest.previous.json）")
     parser.add_argument("--only", action="append", metavar="PATH",
                         help="restore 只還原這個工作集路徑（可重複；例如 data/daily-update-state/last-market-pack）")
+    parser.add_argument('--with-research-nav', action='store_true', help='完整日更還原時核對主動 ETF 私有首批原件')
     args = parser.parse_args(argv)
+    if args.with_research_nav and (args.command != 'restore' or args.previous or args.only):
+        parser.error('--with-research-nav 只適用於當前工作集完整還原')
     if args.only and args.command != "restore":
         parser.error("--only 只能用在 restore")
     if args.command == "plan":
@@ -616,6 +656,8 @@ def main(argv: list[str] | None = None) -> int:
     else:
         manifest = restore(args.target, store, previous=args.previous, only=tuple(args.only) if args.only else None)
     report = {"data_date": manifest["data_date"], "cursors": manifest.get("cursors"), "objects": len(manifest["objects"])}
+    if args.with_research_nav:
+        report['research_nav'] = restore_nav(args.target, store)
     if args.command == "upload":
         try:  # 上傳已經成功；清不成只記一筆，下次上傳再清
             report["cleanup"] = collect_garbage(store)

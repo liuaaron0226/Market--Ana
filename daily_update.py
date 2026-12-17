@@ -211,6 +211,10 @@ def run(config: RunConfig, *, steps: Iterable[Step], probe: Callable[[str], bool
             entry.update(status="pending" if "pending" in output else "ok", output=_record_safe(output),
                          finished_at=_stamp(clock))
             record["steps"].append(entry)
+            if step.name == 'build_dist' and config.dry_run and output.get('research', {}).get('status') == 'failed':
+                entry['status'] = 'failed'
+                record.update(status='failed', failed_step=step.name)
+                break
             if step.name == ACTIVATE_STEP:
                 activated = True
         except Exception as error:  # noqa: BLE001 — 任何一步失敗都要記錄並停下
@@ -280,7 +284,10 @@ def write_status(log_dir: Path, record: dict) -> dict:
     checks = previous.get("checks")
     if outcome == "success":
         outputs = {step.get("name"): step.get("output") or {} for step in record.get("steps") or []}
-        checks = _site_checks(outputs.get("build_seed") or {}, (outputs.get("build_dist") or {}).get("chip_detail"))
+        dist = outputs.get('build_dist') or {}
+        checks = _site_checks(outputs.get("build_seed") or {}, dist.get("chip_detail"))
+        if dist.get('research'):
+            checks = {**(checks or {}), 'research':dist['research']}
     if checks:
         status["checks"] = checks
     _write_record(path, status)
@@ -300,6 +307,56 @@ def _site_checks(built: dict, chip_detail: dict | None = None) -> dict | None:
     if isinstance(chip_detail, dict):
         checks["chip_detail"] = {key: chip_detail.get(key) for key in ("status", "data_date", "reason")}
     return checks or None
+
+
+def research_check(data: dict, day: str, index_close: float | None, chips: dict) -> dict:
+    """V1 可降級發布，V2 另核同一批次，不以建置成功代替資料驗收。"""
+    missing = []
+    market = data.get('market') or {}
+    period = market.get('period') or {}
+    records = period.get('stocks') or {}
+    groups = market.get('groups') or {}
+    nav = data.get('nav') or {}
+    if (data.get('schema') != 'research-daily/v1' or data.get('day') != day or market.get('day') != day
+            or not records or len(records) != market.get('covered') or len(records) != market.get('universe')
+            or any(not book.get('daily') or book['daily'][-1][0] != day for book in records.values())
+            or set(groups) != {'day','swing','short','mid','long'}
+            or any(not isinstance(g.get('items'), list) or len(g['items']) > 5 or
+                   any(r['code'] not in records for r in g['items']) for g in groups.values())):
+        missing.append('market')
+    if (not index_close or index_close != market.get('index_close') or not period.get('index')
+            or period['index'][-1] != [day, index_close]):
+        missing.append('index')
+    dates = chips.get('dates') or {}
+    if (chips.get('status') != 'ok' or chips.get('data_date') != day
+            or any(dates.get(k) != day for k in ('foreign','trust','margin','short','amount'))):
+        missing.append('chips')
+    try:
+        fetched = datetime.fromisoformat(nav['fetched_at'])
+        known = fetched.tzinfo is not None and nav['day'] <= fetched.astimezone(TPE).date().isoformat() <= day
+    except (KeyError, ValueError, TypeError):
+        known = False
+    if (not known or not nav.get('count') or not any((nav.get('ranks') or {}).values())
+            or not (nav.get('frequency') == 'monthly' or (nav.get('frequency') == 'daily' and nav.get('day') == day))):
+        missing.append('nav')
+    return {'status':'failed' if missing else 'ok', 'data_date':day, 'missing':missing,
+            'covered':len(records), 'strategies':{k:len(g.get('items') or []) for k,g in groups.items()},
+            'nav_day':nav.get('day'), 'nav_frequency':nav.get('frequency'), 'nav_count':nav.get('count')}
+
+
+def _research_build_check(day, market_dir, chips, fallback):
+    from cloud.market_pack_daily import _read_assignment
+    try:
+        pack = json.loads((CLOUD / '.screens-pack.json').read_bytes())
+        research = pack['research'] if pack.get('data_date') == day else {}
+        analysis = {} if fallback else _read_assignment(market_dir / 'analysis-data.js', 'window.MARKET_ANALYSIS = ')
+        last = (analysis.get('daily') or [{}])[-1]
+        close = last.get('close') if last.get('date') == day and analysis['meta']['cutoff_date'] == day else None
+        detail = {} if fallback else _read_assignment(market_dir / 'detail-data.js', 'window.MARKET_DETAIL = ')
+        dates = detail.get('current', {}).get('dates', {})
+        return research_check(research, day, close, {**chips, 'dates':dates})
+    except (OSError, ValueError, TypeError, AttributeError, IndexError, KeyError):
+        return {'status':'failed', 'data_date':day, 'missing':['invalid-pack']}
 
 
 def _chip_detail_check(market: dict) -> dict:
@@ -872,6 +929,8 @@ def _write_status_for_build(ctx: RunContext) -> dict:
         status["previous_failure"] = {k: previous["run"].get(k) for k in ("data_date", "failed_step", "reason")}
     # 融資維持率（估）的每日對帳：站台狀態看得到當天的差距與全部不給的原因（不擋發布）。
     checks = _site_checks(ctx.outputs.get("build_seed") or {}, ctx.outputs.get("_chip_detail_check"))
+    if ctx.outputs.get('_research_check'):
+        checks = {**(checks or {}), 'research':ctx.outputs['_research_check']}
     if checks:
         status["checks"] = checks
     _write_record(CLOUD / ".data-status.json", status)
@@ -1094,6 +1153,8 @@ def real_steps(checked_otc=None) -> list[Step]:
             report["market"] = {"fallback": True, "reason": str(error)[-300:]}
         # 首頁籌碼卡的名單對照原件檢查（11-17）：進執行紀錄與站台狀態，不擋發布
         report["chip_detail"] = ctx.outputs["_chip_detail_check"] = _chip_detail_check(report["market"])
+        report['research'] = ctx.outputs['_research_check'] = _research_build_check(ctx.data_date, market_dir, report['chip_detail'],
+                                                   report['market'].get('fallback', False))
         report["stock_pack"] = _install_stock_pack(_seed_dir(ctx) / "stock-pack-v2.json")
         report["status"] = _write_status_for_build(ctx)
         report["build"] = _build_site(market_dir)
@@ -1239,6 +1300,10 @@ def main(argv: list[str] | None = None, *, clock=None) -> int:
     record = run(config, steps=real_steps(checked_otc), probe=local_state_probe, ready_check=ready_check,
                  rollback=remote_rollback, clock=clock, readiness_observations=observations)
     summary = {k: record.get(k) for k in ("data_date", "status", "failed_step")}
+    research = next(((step.get('output') or {}).get('research') for step in record.get('steps', [])
+                     if step.get('name') == 'build_dist'), None)
+    if research:
+        summary['research'] = research
     if new_version:
         summary["republish_version"] = new_version
     published = record.get("status") == "success" and not args.dry_run

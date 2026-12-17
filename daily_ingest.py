@@ -1033,6 +1033,113 @@ def _interval(previous: dict | None, sleep: Callable) -> None:
         sleep(5.0)
 
 
+def _month_rows(payload: dict, month: str, field: str) -> dict[str, float]:
+    import math
+    rows = payload['data']
+    if (payload.get('stat') != 'OK' or payload['fields'][4] != field
+            or payload.get('total', len(rows)) != len(rows)):
+        raise ValueError('交易所月檔格式不符')
+    result = {}
+    previous = ''
+    for row in rows:
+        y, m, d = map(int, row[0].split('/'))
+        day = date(y + 1911, m, d).isoformat()
+        value = float(row[4].replace(',', ''))
+        if not day.startswith(month + '-') or day <= previous or not math.isfinite(value) or value <= 0:
+            raise ValueError('交易所月檔日期或收盤異常')
+        result[day] = value
+        previous = day
+    return result
+
+
+def _stored_month(path: Path, month: str, field: str) -> dict[str, float]:
+    if not path.exists():
+        return {}
+    wrapper = json.loads(path.read_bytes())
+    digest = wrapper.get('sha256')
+    if digest:
+        if len(digest) != 64 or any(c not in '0123456789abcdef' for c in digest):
+            raise ValueError('交易所月檔 SHA-256 格式不符')
+        raw = (path.parent/'receipts'/(digest[:24]+'.raw')).read_bytes()
+        if hashlib.sha256(raw).hexdigest() != digest or json.loads(raw) != wrapper['data']:
+            raise ValueError('交易所補檔原件與月檔不符')
+    return _month_rows(wrapper['data'], month, field)
+
+
+def repair_closed_months(root: Path, day: str, *, get: Callable | None = None, sleep=time.sleep) -> dict:
+    """用已入庫上市交易日找出跨月缺口。舊日成交額可能事後修訂，兩張表的收盤必須一致。"""
+    from contextlib import closing
+    from datetime import datetime, timezone
+    from state_sync import MARKET_SNAPSHOT
+
+    database = root / 'data/stock-history/stock-history.sqlite'
+    start = end = date.fromisoformat(day).replace(day=1)
+    for _ in range(5):
+        start = (start - timedelta(days=1)).replace(day=1)
+    with closing(sqlite3.connect(database.resolve().as_uri() + '?mode=ro', uri=True)) as db:
+        sessions = [r[0] for r in db.execute('SELECT date FROM source_days WHERE date>=? AND date<? ORDER BY date',
+                                             (start.isoformat(), end.isoformat()))]
+    base = root / MARKET_SNAPSHOT
+    count = 0
+    repaired = []
+    for month in sorted({d[:7] for d in sessions}):
+        compact = month.replace('-', '')
+        spec = [(base/'index-monthly'/f'taiex-{compact}.json', 'indicesReport/MI_5MINS_HIST', '收盤指數'),
+                (base/'turnover-monthly'/f'fmtqik-{compact}.json', 'exchangeReport/FMTQIK', '發行量加權股價指數')]
+        required = {d for d in sessions if d.startswith(month)}
+        prior = [_stored_month(path, month, field) for path, _, field in spec]
+        if required <= prior[0].keys() and prior[0] == prior[1]:
+            continue
+        pending = []
+        for path, endpoint, field in spec:
+            if count:
+                sleep(5.0)
+            url = 'https://www.twse.com.tw/' + endpoint
+            params = {'response': 'json', 'date': compact+'01'}
+            if get is None:
+                import requests
+                response = requests.get(url, params=params, headers={'User-Agent':'Mozilla/5.0'}, timeout=60)
+                status = response.status_code
+            else:
+                response = get(url, params)
+                status = response.status
+            count += 1
+            if status != 200:
+                raise ValueError('交易所補檔 HTTP 異常')
+            raw = response.content
+            digest = hashlib.sha256(raw).hexdigest()
+            receipt = path.parent/'receipts'/(digest[:24]+'.raw')
+            receipt.parent.mkdir(parents=True, exist_ok=True)
+            if not receipt.exists():
+                with receipt.open('xb') as f:
+                    f.write(raw)
+            if hashlib.sha256(receipt.read_bytes()).hexdigest() != digest:
+                raise ValueError('交易所補檔 SHA-256 異常')
+            payload = json.loads(raw)
+            closes = _month_rows(payload, month, field)
+            wrapper = dict(fetched_at_utc=datetime.now(timezone.utc).isoformat(), source_url=response.url,
+                           http_status=status, sha256=digest, data=payload)
+            pending.append((path, wrapper, closes))
+        closes = pending[0][2]
+        if (closes != pending[1][2] or not required <= closes.keys()
+                or any(not old.items() <= closes.items() for old in prior)):
+            raise ValueError('指數與成交額日期或收盤不符')
+        for path, wrapper, _ in pending:
+            if path.exists():
+                original = path.read_bytes()
+                backup = path.parent/'receipts'/(hashlib.sha256(original).hexdigest()[:24]+'.previous')
+                if not backup.exists():
+                    with backup.open('xb') as f:
+                        f.write(original)
+                if backup.read_bytes() != original:
+                    raise ValueError('原月檔備份不符')
+            partial = path.with_suffix('.partial')
+            partial.write_text(json.dumps(wrapper, ensure_ascii=False), encoding='utf8')
+            os.replace(partial, path)
+        repaired.append(month)
+    return {'status':'ok', 'months':repaired, 'requests':count}
+
+
 def refresh_taiex_month(index_dir: Path, day: str, *, get: Callable | None = None) -> dict:
     """加權指數月檔（MI_5MINS_HIST）同時是 stock_history 的交易日曆：當月檔要含指定日才算就緒。"""
     month = _compact(day)[:6]
@@ -1077,7 +1184,7 @@ def fetch_day(day: str, *, root: Path = ROOT, sleep: Callable = time.sleep, incl
     回傳每個資料集的狀態；必要資料集（兩市場行情與法人）未公布或被擋時整體為 incomplete。
     """
     import otc_history as oh
-    import stock_history as sh
+    from state_sync import MARKET_SNAPSHOT
 
     data = root / "data"
     datasets: dict[str, dict] = {}
@@ -1092,7 +1199,11 @@ def fetch_day(day: str, *, root: Path = ROOT, sleep: Callable = time.sleep, incl
         result["seconds"] = round(time.time() - t0, 1)
         datasets[name] = result
 
-    index_dir = Path(getattr(sh, "DEFAULT_INDEX_DIR"))
+    index_dir = root / MARKET_SNAPSHOT / 'index-monthly'
+    timed('closed_months', lambda: repair_closed_months(root, day, sleep=sleep))
+    if datasets['closed_months'].get('status') != 'ok':
+        return {'status':'incomplete', 'blocking':['closed_months'], 'datasets':datasets, 'seconds':round(time.time()-started,1)}
+    _interval(datasets['closed_months'], sleep)
     timed("taiex_index", lambda: refresh_taiex_month(index_dir, day))
     sleep(3.0)
     timed("listed_quotes", lambda: listed_quotes_day(data / "stock-history", data / "stock-history/stock-history.sqlite",

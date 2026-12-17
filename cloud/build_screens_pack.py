@@ -59,7 +59,12 @@ def _research(root: Path, day: str, refresh_nav: bool) -> dict:
             result[key] = value
         except Exception as error:
             # 選配來源不能阻止 V1 發行，也不把來源內容或路徑送到公開日誌。
-            result['errors'].append(f'{key}:{type(error).__name__}')
+            categories = {'無同日行情':'sessions_mismatch', '工作集尚未封存':'unsealed',
+                          '指數表不完整':'index_shape', '指數日期異常':'index_date',
+                          '行情或還原事件未就緒':'inputs_not_ready', '當月日線未對齊':'period_mismatch',
+                          '清單雜湊不符':'manifest_hash', '原件雜湊不符':'source_hash'}
+            reason = categories.get(str(error), type(error).__name__)
+            result['errors'].append(f'{key}:{reason}')
     return result
 
 

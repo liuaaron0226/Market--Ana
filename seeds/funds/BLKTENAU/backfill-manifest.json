@@ -77,6 +77,19 @@
       "read_at": "2026-11-17T14:06:13.544Z",
       "format": "原始回應全文（未改動）",
       "sha256": "c04dfed65049d03b9ae51650db100b4a1f12d9615eaa3f0fc89134ea8f04ab57"
+    },
+    {
+      "file": "nav-backfill-2.csv",
+      "kind": "nav",
+      "page_url": "https://www.fundclear.com.tw/fund-basic-info?site=offshore&key=BLKTENAU&tab=fund-nav",
+      "page_action": "基金淨值頁：核對完整基金級別及 12/03、12/04、12/07 相鄰列，只取缺日原值。",
+      "read_at": "2026-12-17T20:15:24.540232+08:00",
+      "page_sha256": "2739579552daea311afb55bbcf30e0c45ed8dde61bd34ced26c5bcd16c58b7e3",
+      "rendered_text_sha256": "5c3056f2971ee71fbe562cab0f6b025e43f568681aed0b51ca3531cd39f7aebc",
+      "first": "2026-12-04",
+      "last": "2026-12-04",
+      "rows": 1,
+      "sha256": "38f5c7c0714536ed95bf9aca76804b1fbd994e0f47ca9395902272b9a1745274"
     }
   ]
 }

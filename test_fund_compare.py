@@ -101,8 +101,14 @@ class ParseTest(unittest.TestCase):
 
     def test_real_backfill_seed_is_complete(self) -> None:
         navs, dists = fc.load_seed("BLKTENAU")
+        navs = [row for row in navs if row[0] <= "2026-11-16"]
         self.assertEqual((len(navs), navs[0], navs[-1]), (991, ("2022-12-01", 10.52), ("2026-11-16", 17.14)))
         self.assertEqual((len(dists), dists[0]["ex_date"], dists[-1]["ex_date"]), (47, "2022-12-30", "2026-10-30"))
+
+    def test_december_fourth_official_nav_patches(self):
+        for code, value in (("BLKTENAU", 17.25), ("AGIFFVM", 7.9474), ("GLIACU", 70.66)):
+            rows, _ = fc.load_seed(code)
+            self.assertEqual([v for d, v in rows if d == "2026-12-04"], [value])
 
     def test_seed_sha_mismatch_stops(self) -> None:
         import tempfile
@@ -132,11 +138,12 @@ class SeedMergeTest(unittest.TestCase):
             for path in src.iterdir():
                 (dst / path.name).write_bytes(path.read_bytes())
             extra = b"2026-11-17,17.200000\n"
-            (dst / "nav-backfill-2.csv").write_bytes(extra)
+            (dst / "nav-test-only.csv").write_bytes(extra)
             manifest = json.loads((dst / "backfill-manifest.json").read_text(encoding="utf-8"))
-            manifest["files"].append({"file": "nav-backfill-2.csv", "kind": "nav", "sha256": hashlib.sha256(extra).hexdigest()})
+            manifest["files"].append({"file": "nav-test-only.csv", "kind": "nav", "sha256": hashlib.sha256(extra).hexdigest()})
             (dst / "backfill-manifest.json").write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
             navs, _ = fc.load_seed("BLKTENAU", seed_dir=Path(tmp))
+        navs = [row for row in navs if row[0] <= "2026-11-17"]
         self.assertEqual((len(navs), navs[0][0], navs[-1]), (992, "2022-12-01", ("2026-11-17", 17.2)))
 
 
@@ -182,30 +189,30 @@ class ManualGapFillTest(unittest.TestCase):
         self.assertEqual(self.issues(), [{"kind": "gap", "from": "2026-11-17", "to": "2026-11-20", "weekdays": 4}])
 
     def test_filled_days_close_the_gap(self) -> None:
-        self.add("nav-backfill-2.csv", b"2026-11-17,16.950000\n2026-11-18,17.010000\n2026-11-19,17.100000\n2026-11-20,17.200000\n")
+        self.add("nav-test-only.csv", b"2026-11-17,16.950000\n2026-11-18,17.010000\n2026-11-19,17.100000\n2026-11-20,17.200000\n")
         history = fc.load_history("BLKTENAU", raw_dir=self.raw, seed_dir=self.seeds, as_of="2026-11-27")
         self.assertEqual(history["issues"], [])
         self.assertIn(("2026-11-18", 17.01), history["navs"])
 
     def test_a_partial_fill_still_reports_the_days_left(self) -> None:
         # 只補了 11-17、11-18：11-19、11-20 不能因為「整份回補檔的區間」被當成休市
-        self.add("nav-backfill-2.csv", b"2026-11-17,16.95\n2026-11-18,17.01\n")
+        self.add("nav-test-only.csv", b"2026-11-17,16.95\n2026-11-18,17.01\n")
         self.assertEqual(self.issues(), [{"kind": "gap", "from": "2026-11-19", "to": "2026-11-20", "weekdays": 2}])
 
     def test_first_last_says_which_days_were_looked_at(self) -> None:
         # 網頁 11-17～11-20 只有三天有淨值（11-19 基金休市）：清單寫 first／last，那天就不算缺
-        self.add("nav-backfill-2.csv", b"2026-11-17,16.95\n2026-11-18,17.01\n2026-11-20,17.2\n", first="2026-11-17", last="2026-11-20")
+        self.add("nav-test-only.csv", b"2026-11-17,16.95\n2026-11-18,17.01\n2026-11-20,17.2\n", first="2026-11-17", last="2026-11-20")
         self.assertEqual(self.issues(), [])
 
     def test_a_different_number_for_a_known_day_is_a_conflict_not_an_overwrite(self) -> None:
-        self.add("nav-backfill-2.csv", b"2026-11-16,99.0\n2026-11-17,16.95\n2026-11-18,17.01\n2026-11-19,17.1\n2026-11-20,17.2\n")
+        self.add("nav-test-only.csv", b"2026-11-16,99.0\n2026-11-17,16.95\n2026-11-18,17.01\n2026-11-19,17.1\n2026-11-20,17.2\n")
         history = fc.load_history("BLKTENAU", raw_dir=self.raw, seed_dir=self.seeds, as_of="2026-11-27")
         self.assertIn(("2026-11-16", 17.14), history["navs"])
         self.assertEqual(history["issues"], [{"kind": "nav-conflict", "date": "2026-11-16", "kept": 17.14, "other": 99.0}])
 
     def test_wrong_sha_stops(self) -> None:
-        self.add("nav-backfill-2.csv", b"2026-11-17,16.95\n")
-        (self.folder / "nav-backfill-2.csv").write_bytes(b"2026-11-17,16.96\n")
+        self.add("nav-test-only.csv", b"2026-11-17,16.95\n")
+        (self.folder / "nav-test-only.csv").write_bytes(b"2026-11-17,16.96\n")
         with self.assertRaisesRegex(ValueError, "SHA-256"):
             self.issues()
 
@@ -213,7 +220,7 @@ class ManualGapFillTest(unittest.TestCase):
         import hashlib
         import json
         data = b"2026-11-17,16.95\n2026-11-18,17.01\n2026-11-19,17.1\n2026-11-20,17.2\n"
-        self.add("nav-backfill-2.csv", data)
+        self.add("nav-test-only.csv", data)
         path = self.folder / "backfill-manifest.json"
         manifest = json.loads(path.read_text(encoding="utf-8"))
         manifest["files"][-1]["sha256"] = hashlib.sha256(data).hexdigest().upper()
@@ -221,11 +228,11 @@ class ManualGapFillTest(unittest.TestCase):
         self.assertEqual(self.issues(), [])
 
     def test_notepad_bom_and_windows_line_endings_are_read(self) -> None:
-        self.add("nav-backfill-2.csv", "﻿2026-11-17,16.95\r\n2026-11-18,17.01\r\n2026-11-19,17.1\r\n2026-11-20,17.2\r\n".encode("utf-8"))
+        self.add("nav-test-only.csv", "﻿2026-11-17,16.95\r\n2026-11-18,17.01\r\n2026-11-19,17.1\r\n2026-11-20,17.2\r\n".encode("utf-8"))
         self.assertEqual(self.issues(), [])
 
     def test_a_row_outside_first_last_stops(self) -> None:
-        self.add("nav-backfill-2.csv", b"2026-11-17,16.95\n2026-11-24,17.5\n", first="2026-11-17", last="2026-11-20")
+        self.add("nav-test-only.csv", b"2026-11-17,16.95\n2026-11-24,17.5\n", first="2026-11-17", last="2026-11-20")
         with self.assertRaisesRegex(ValueError, "first～last"):
             self.issues()
 
@@ -338,7 +345,12 @@ class HistoryTest(unittest.TestCase):
             {"基金代碼": "BLKTENAU", "日期": "20261120", "基金淨值(金額)": "17.20"},
             {"基金代碼": "BLKTENAU", "日期": "20261124", "基金淨值(金額)": "17.40"}]})
         self.write("cbc-usdtwd-2026-11-24.json", {"rows": [["2026-11-24", 32.8]]})
-        h = fc.load_history("BLKTENAU", raw_dir=self.raw, as_of="2026-12-07")
+        # 此案例的最後一份抽取只到 11/24，隔離後來才補入的 12 月原件。
+        from unittest.mock import patch
+        files, payouts = fc.load_seed_files("BLKTENAU")
+        baseline = [(rows, window) for rows, window in files if window[1] <= "2026-11-16"]
+        with patch.object(fc, "load_seed_files", return_value=(baseline, payouts)):
+            h = fc.load_history("BLKTENAU", raw_dir=self.raw, as_of="2026-12-07")
         self.assertEqual(h["issues"], [
             {"kind": "gap", "from": "2026-11-17", "to": "2026-11-19", "weekdays": 3},
             {"kind": "stale", "latest": "2026-11-24", "weekdays_behind": 9}])
