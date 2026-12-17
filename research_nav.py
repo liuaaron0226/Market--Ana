@@ -356,6 +356,26 @@ def archive_files(root: Path):
     return sorted(selected)
 
 
+def available_at(nav: dict, cutoff: str) -> bool:
+    """以台北收件日判斷可知性；本月重抓更早月份的舊榜不算新月報。"""
+    try:
+        day = date.fromisoformat(cutoff)
+        period = date.fromisoformat(nav['day'])
+        fetched = datetime.fromisoformat(nav['fetched_at'])
+        if not fetched.tzinfo or period.isoformat() != nav['day'] or day.isoformat() != cutoff:
+            return False
+        received = fetched.astimezone(TAIPEI).date()
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return False
+    if not period <= received <= day or received < day.replace(day=1):
+        return False
+    if nav.get('frequency') == 'daily':
+        return period == day
+    prior_end = day.replace(day=1) - timedelta(days=1)
+    return (nav.get('frequency') == 'monthly' and period >= prior_end
+            and period.day == calendar.monthrange(period.year, period.month)[1])
+
+
 def from_archive(root: Path, cutoff: str):
     batch = max(_batches(root, 'manifest-*.json', cutoff), default=None)
     if not batch:
@@ -369,6 +389,8 @@ def from_archive(root: Path, cutoff: str):
             status = 'verified'
     except (KeyError, TypeError, ValueError, IndexError, OSError):
         status = 'invalid'
+    if not available_at(result, cutoff):
+        return None
     funds = {r['code']: r for r in result.pop('funds')}
     ranks = {}
     for key, codes in result['ranks'].items():

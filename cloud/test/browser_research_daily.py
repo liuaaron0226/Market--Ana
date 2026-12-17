@@ -22,7 +22,7 @@ def journey(engine, width):
     groups = {k:{'items':picks} for k in ['swing','short','mid','long']}
     groups['day'] = {'items':[], 'weak':False}
     market = dict(day=day, groups=groups, index_close=rows[-1]['close'], covered=121, universe=121)
-    nav = dict(day=day, frequency='daily', count=6, ranks={'3m':[dict(code='00999A',name='合成主動',pct=4.5)]})
+    nav = dict(day=day, frequency='daily', fetched_at=day+'T08:00:00Z', count=6, ranks={'3m':[dict(code='00999A',name='合成主動',pct=4.5)]})
     payload = dict(day=day, schema='research-daily/v1', market=market, nav=nav)
     errors = []
     browser = engine.launch(headless=True)
@@ -166,8 +166,40 @@ def journey(engine, width):
         browser.close()
 
 
+def rollover(engine):
+    day='2027-01-04'
+    nav=dict(frequency='monthly',day='2026-12-31',fetched_at='2026-12-31T16:00:00Z',count=1,
+             ranks={'3m':[dict(code='00999A',name='跨年測試基金',pct=1.2)]})
+    def respond(route):
+        url=route.request.url
+        if url==BASE+'api/features':
+            return route.fulfill(json={'features':{'research_desk_v2':True}})
+        if url==BASE+'api/market/overview':
+            return route.fulfill(json={'analysis':{'meta':{'cutoff_date':day},'daily':[{'date':day,'close':100}]}})
+        if url==BASE+'api/research-desk/daily':
+            return route.fulfill(json={'schema':'research-daily/v1','day':day,'nav':nav})
+        if url.startswith(BASE+'v2/') and url.split('/')[-1] in ('','style.css','stock.css','app.js','version.js'):
+            return route.fulfill(path=WEB/(url.split('/')[-1] or 'index.html'))
+        route.abort()
+    b=engine.launch(headless=True)
+    try:
+        p=b.new_page(viewport={'width':390,'height':758},is_mobile=True,has_touch=True)
+        p.set_default_timeout(4300);p.clock.set_fixed_time(day+'T09:00:00Z');p.route('**/*',respond)
+        p.goto(BASE+'v2/#ideas',wait_until='networkidle')
+        ranks=p.locator('#navRanks')
+        assert '跨年測試基金' in ranks.inner_text() and '2026-12-31' in ranks.inner_text(),ranks.inner_text()
+        for period,stamp in [('2026-12-31','2026-12-31T15:59:59Z'),('2026-11-30','2026-12-14T15:38:33Z'),
+                             ('2026-11-30','2027-01-02T10:00:00+08:00'),('2026-12-31','2027-01-04T16:00:00Z')]:
+            nav.update(day=period,fetched_at=stamp)
+            p.reload(wait_until='networkidle')
+            assert '尚未就緒' in ranks.inner_text() and '跨年測試基金' not in ranks.inner_text()
+        print(engine.name,'Taipei NAV rollover OK')
+    finally:b.close()
+
+
 if __name__ == '__main__':
     OUT.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as pw:
+        for engine in [pw.webkit,pw.chromium]:rollover(engine)
         for target in [(pw.webkit,430),(pw.chromium,390),(pw.chromium,768),(pw.chromium,1440),(pw.webkit,390)]:
             journey(*target)

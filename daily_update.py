@@ -331,13 +331,8 @@ def research_check(data: dict, day: str, index_close: float | None, chips: dict)
     if (chips.get('status') != 'ok' or chips.get('data_date') != day
             or any(dates.get(k) != day for k in ('foreign','trust','margin','short','amount'))):
         missing.append('chips')
-    try:
-        fetched = datetime.fromisoformat(nav['fetched_at'])
-        known = fetched.tzinfo is not None and nav['day'] <= fetched.astimezone(TPE).date().isoformat() <= day
-    except (KeyError, ValueError, TypeError):
-        known = False
-    if (not known or not nav.get('count') or not any((nav.get('ranks') or {}).values())
-            or not (nav.get('frequency') == 'monthly' or (nav.get('frequency') == 'daily' and nav.get('day') == day))):
+    from research_nav import available_at
+    if not available_at(nav, day) or not nav.get('count') or not any((nav.get('ranks') or {}).values()):
         missing.append('nav')
     return {'status':'failed' if missing else 'ok', 'data_date':day, 'missing':missing,
             'covered':len(records), 'strategies':{k:len(g.get('items') or []) for k,g in groups.items()},

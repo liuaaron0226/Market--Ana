@@ -448,9 +448,23 @@
     if(!items.length)rows.append(el('p','這一天沒有可核對的名單。'));
     flowPages(cards,pager);
   }
+  function navAvailableAt(nav,cutoff,stamp=nav?.fetched_at){
+    if(!date(nav?.day)||!/(?:Z|[+-][0-9]{2}:[0-9]{2})$/.test(stamp))return false;
+    const ts=Date.parse(stamp);
+    if(!Number.isFinite(ts))return false;
+    const received=new Date(ts+8*3600000).toISOString().slice(0,10);
+    if(!isCurrent(received)||received>cutoff||nav.day>received)return false;
+    if(nav.frequency==='daily')return nav.day===cutoff;
+    const start=Date.parse(cutoff.slice(0,7)+'-01T00:00:00Z');
+    if(nav.frequency!=='monthly'||!Number.isFinite(start))return false;
+    const previousEnd=new Date(start-86400000).toISOString().slice(0,10);
+    const currentEnd=new Date(start+31*86400000);
+    currentEnd.setUTCDate(0);
+    return nav.day===previousEnd||nav.day===currentEnd.toISOString().slice(0,10);
+  }
   function monthlyRanking(pack){
     const {nav,checked}=pack.FOCUS;
-    if(!nav || !date(nav.day) || !Number.isFinite(Date.parse(checked)) || Date.parse(checked)>Date.now() || checked.slice(0,7)!==monthNow() || nav.day>checked.slice(0,10))return null;
+    if(!navAvailableAt(nav,taipeiDay(),checked)||Date.parse(checked)>Date.now())return null;
     const byCode=new Map(nav.funds.map(r=>[r.code,r]));
     const ranks={};
     for(const [k,codes] of Object.entries(nav.ranks)){
@@ -794,7 +808,7 @@
   function showNav(nav) {
     tabs($('navRanks'),'period',{'1m':'1 月','3m':'3 月','6m':'6 月','1y':'1 年',ytd:'今年'},'3m',(body,key)=>{
       const monthly=nav.frequency==='monthly';
-      body.append(el('small',`${monthly?'本月公布 · '+nav.day+' 月榜':nav.day+' 日榜'} · 含息淨值報酬`));
+      body.append(el('small',`${monthly?'本月取得 · '+nav.day+' 月榜':nav.day+' 日榜'} · 含息淨值報酬`));
       const rows=nav.ranks[key];
       if (!rows?.length) body.append(el('p','這段期間資料未齊，不排名。'));
       const board=el('div',null,'fundBoard');
@@ -823,7 +837,7 @@
       if (data.market?.day===day && Number.isFinite(close) && data.market.index_close===close) showPicks(data.market);
       else picks.textContent='尚無同日選股資料。';
       const nav=data.nav;
-      if (date(nav?.day) && nav.day<=day && ((nav.frequency==='monthly'&&isCurrent(nav.fetched_at?.slice(0,10)))||(nav.frequency==='daily'&&nav.day===day))) showNav(nav);
+      if (navAvailableAt(nav,day)) showNav(nav);
       else if(document.documentElement.hasAttribute('data-snapshot-preview')){
         ranks.textContent='主動 ETF 淨值資料尚未就緒。';
         const archive=await studyPack().then(monthlyRanking).catch(()=>null);

@@ -1023,7 +1023,7 @@ def foreign_futures_day(root: Path, day: str, *, post: Callable | None = None, s
 # ---- 每日協調器呼叫的兩個入口 ----
 
 REQUIRED_DATASETS = ("listed_quotes", "otc_quotes", "listed_institutional", "otc_institutional")
-OPTIONAL_DATASETS = ("otc_index", "twse_valuation", "tpex_valuation", "otc_corporate_actions",
+OPTIONAL_DATASETS = ("closed_months", "otc_index", "twse_valuation", "tpex_valuation", "otc_corporate_actions",
                      "listed_corporate_actions", "capital_supplement", "tdcc_holders",
                      "fundamentals", "taiex_index", "listed_chip_detail", "otc_credit", "foreign_futures")
 
@@ -1066,10 +1066,9 @@ def _stored_month(path: Path, month: str, field: str) -> dict[str, float]:
     return _month_rows(wrapper['data'], month, field)
 
 
-def repair_closed_months(root: Path, day: str, *, get: Callable | None = None, sleep=time.sleep) -> dict:
-    """用已入庫上市交易日找出跨月缺口。舊日成交額可能事後修訂，兩張表的收盤必須一致。"""
+def closed_month_gaps(root: Path, day: str):
+    """以上市行情的交易日對照結束月份，補件及研究建置共用，讀取時不連網。"""
     from contextlib import closing
-    from datetime import datetime, timezone
     from state_sync import MARKET_SNAPSHOT
 
     database = root / 'data/stock-history/stock-history.sqlite'
@@ -1080,16 +1079,24 @@ def repair_closed_months(root: Path, day: str, *, get: Callable | None = None, s
         sessions = [r[0] for r in db.execute('SELECT date FROM source_days WHERE date>=? AND date<? ORDER BY date',
                                              (start.isoformat(), end.isoformat()))]
     base = root / MARKET_SNAPSHOT
-    count = 0
-    repaired = []
     for month in sorted({d[:7] for d in sessions}):
         compact = month.replace('-', '')
         spec = [(base/'index-monthly'/f'taiex-{compact}.json', 'indicesReport/MI_5MINS_HIST', '收盤指數'),
                 (base/'turnover-monthly'/f'fmtqik-{compact}.json', 'exchangeReport/FMTQIK', '發行量加權股價指數')]
         required = {d for d in sessions if d.startswith(month)}
         prior = [_stored_month(path, month, field) for path, _, field in spec]
-        if required <= prior[0].keys() and prior[0] == prior[1]:
-            continue
+        if not required <= prior[0].keys() or prior[0] != prior[1]:
+            yield month, spec, required, prior
+
+
+def repair_closed_months(root: Path, day: str, *, get: Callable | None = None, sleep=time.sleep) -> dict:
+    """舊日成交額可能事後修訂，兩張表的收盤必須一致。"""
+    from datetime import datetime, timezone
+
+    count = 0
+    repaired = []
+    for month, spec, required, prior in closed_month_gaps(root, day):
+        compact = month.replace('-', '')
         pending = []
         for path, endpoint, field in spec:
             if count:
@@ -1200,10 +1207,6 @@ def fetch_day(day: str, *, root: Path = ROOT, sleep: Callable = time.sleep, incl
         datasets[name] = result
 
     index_dir = root / MARKET_SNAPSHOT / 'index-monthly'
-    timed('closed_months', lambda: repair_closed_months(root, day, sleep=sleep))
-    if datasets['closed_months'].get('status') != 'ok':
-        return {'status':'incomplete', 'blocking':['closed_months'], 'datasets':datasets, 'seconds':round(time.time()-started,1)}
-    _interval(datasets['closed_months'], sleep)
     timed("taiex_index", lambda: refresh_taiex_month(index_dir, day))
     sleep(3.0)
     timed("listed_quotes", lambda: listed_quotes_day(data / "stock-history", data / "stock-history/stock-history.sqlite",
@@ -1248,6 +1251,13 @@ def fetch_day(day: str, *, root: Path = ROOT, sleep: Callable = time.sleep, incl
     sleep(5.0)   # 前一步打證交所，這裡固定再等一下才打櫃買（不靠前一步回報的請求數）
     timed("otc_credit", lambda: otc_credit_day(root, day, sleep=sleep))
     timed("foreign_futures", lambda: foreign_futures_day(root, day, sleep=sleep))  # 期交所，另一個網域
+    # 歷史補件不能中斷 V1 的當日行情；研究包另以來源交易日檢查缺口。
+    timed('closed_months', lambda: repair_closed_months(root, day, sleep=sleep))
+    if datasets['closed_months']['status'] != 'ok':
+        datasets['closed_months']['reason'] = '歷史月檔尚未補齊'
+        sleep(5.0)
+    else:
+        _interval(datasets['closed_months'], sleep)
     if include_fundamentals:
         timed("fundamentals", lambda: fundamentals_day(data / "fundamentals-history", day))
     blocking = [name for name in REQUIRED_DATASETS if datasets.get(name, {}).get("status") not in

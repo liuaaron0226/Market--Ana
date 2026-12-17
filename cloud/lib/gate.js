@@ -797,6 +797,21 @@ function screenKey(params, pack) {
   return `${keys[0]}|${day}|${side}|${flag}`;
 }
 
+function navAvailableAt(nav, day) {
+  if (!nav || typeof nav.day !== 'string' || !/(?:Z|[+-][0-9]{2}:[0-9]{2})$/.test(nav.fetched_at)) return false;
+  const ts = Date.parse(nav.fetched_at);
+  if (!Number.isFinite(ts)) return false;
+  const received = new Date(ts + 8 * 3600000).toISOString().slice(0, 10);
+  if (received.slice(0, 7) !== day.slice(0, 7) || received > day || nav.day > received) return false;
+  if (nav.frequency === 'daily') return nav.day === day;
+  const start = Date.parse(day.slice(0, 7) + '-01T00:00:00Z');
+  if (nav.frequency !== 'monthly' || !Number.isFinite(start)) return false;
+  const previousEnd = new Date(start - 86400000).toISOString().slice(0, 10);
+  const currentEnd = new Date(start + 31 * 86400000);
+  currentEnd.setUTCDate(0);
+  return nav.day === previousEnd || nav.day === currentEnd.toISOString().slice(0, 10);
+}
+
 function dailyResearch({ screensPack, marketPack }) {
   const analysis = marketPack?.overview?.analysis;
   const day = analysis?.meta?.cutoff_date;
@@ -808,9 +823,7 @@ function dailyResearch({ screensPack, marketPack }) {
   const { market, nav, schema } = research;
   const close = analysis.daily?.find(row => row.date === day)?.close;
   const matching = market?.day === day && Number.isFinite(close) && close > 0 && market.index_close === close;
-  const known = nav && /^\d{4}-\d\d-\d\d$/.test(nav.day) && nav.day <= day
-    && (nav.frequency === 'monthly' || (nav.frequency === 'daily' && nav.day === day))
-    && Date.parse(nav.fetched_at) <= Date.parse(day + 'T23:59:59.999+08:00');
+  const known = navAvailableAt(nav, day);
   return json(200, { schema, day, market: matching ? market : null, nav: known ? nav : null });
 }
 

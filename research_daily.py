@@ -212,7 +212,10 @@ def publication(day,index,stocks,records,universe):
 
 
 def from_market(root, day):
+    from daily_ingest import closed_month_gaps
     root = root.resolve()
+    if next(closed_month_gaps(root, day), None) is not None:
+        raise ValueError('歷史交易日不完整')
     data = root / 'data'
     roster = json.loads((Path(__file__).parent/'seeds/ai-chain-map.json').read_text(encoding='utf-8'))
     names = roster['tw']

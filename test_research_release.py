@@ -3,7 +3,9 @@ import json
 import sqlite3
 import tempfile
 import unittest
+from contextlib import ExitStack
 from pathlib import Path
+from unittest.mock import patch
 from types import SimpleNamespace
 
 import daily_ingest
@@ -53,6 +55,39 @@ class ClosedMonth(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.repair()
 
+    def test_timeout_does_not_stop_current_quotes_or_publish_broken_history(self):
+        from cloud.build_screens_pack import _research
+        import daily_update
+        day = '2026-12-16'
+        ok = {'status':'already-present'}
+        with ExitStack() as stack:
+            stack.enter_context(patch('otc_history.load_default_catalog', return_value={}))
+            stack.enter_context(patch('etf_history.refresh', return_value=ok))
+            stack.enter_context(patch.object(daily_ingest, 'otc_market_day', return_value={'index':ok,'institutional':ok}))
+            calls = {}
+            for name in ('refresh_taiex_month','listed_quotes_day','listed_institutional_day','twse_valuation_day',
+                         'otc_quotes_day','tpex_valuation_day','otc_corporate_actions_day','listed_corporate_actions_day',
+                         'capital_supplement_day','tdcc_holders_day','listed_chip_detail_day','otc_credit_day',
+                         'foreign_futures_day','fundamentals_day'):
+                calls[name] = stack.enter_context(patch.object(daily_ingest, name, return_value=ok))
+            stack.enter_context(patch('requests.get', side_effect=TimeoutError('private test detail')))
+            result = daily_ingest.fetch_day(day, root=self.root, sleep=lambda _:None)
+            self.assertEqual((result['status'],result['blocking']), ('ok',[]))
+            calls['listed_quotes_day'].assert_called_once()
+            calls['otc_quotes_day'].assert_called_once()
+            self.assertEqual(result['datasets']['closed_months']['status'], 'error')
+            self.assertNotIn('private test detail', str(result))
+            with patch.object(daily_update,'_ingest_fetch',return_value=result):
+                step = next(s for s in daily_update.real_steps() if s.name=='fetch_incremental')
+                self.assertEqual(step.fn(daily_update.RunContext(day,False,self.root))['status'],'ok')
+            research = _research(self.root,day,False)
+            self.assertIsNone(research['market'])
+            self.assertIn('market:calendar_incomplete',research['errors'])
+            with patch.object(daily_ingest,'listed_quotes_day',return_value={'status':'not_published'}):
+                result = daily_ingest.fetch_day(day,root=self.root,sleep=lambda _:None)
+                self.assertEqual(result['blocking'],['listed_quotes'])
+                self.assertEqual(result['status'],'incomplete')
+
     def test_bad_pair_cannot_overwrite_originals(self):
         before = [p.read_bytes() for p in self.files]
         for bad in ['41,119.56', 'nan']:
@@ -100,6 +135,25 @@ class ReleaseGate(unittest.TestCase):
         nav['fetched_at']='2026-12-17T00:00:00Z'
         self.assertEqual(set(research_check(pack,day,101,chips)['missing']),{'market','index','chips','nav'})
 
+    def test_nav_receipt_month_is_taipei_and_matches_the_market_cutoff(self):
+        from daily_update import research_check
+        nav = dict(day='2026-11-30', frequency='monthly', count=27, ranks={'3m':[{}]},
+                   fetched_at='2026-12-14T15:38:33+00:00')
+        def accepted(day):
+            return 'nav' not in research_check({'nav':nav}, day, None, {})['missing']
+        self.assertTrue(accepted('2026-12-17'))
+        self.assertFalse(accepted('2027-01-04'))
+        nav.update(day='2026-12-31', fetched_at='2026-12-31T16:00:00Z')
+        self.assertTrue(accepted('2027-01-04'))
+        for bad in ['2026-12-31T15:59:59Z','2027-01-04T16:00:00Z','2027-01-02T12:00:00']:
+            nav['fetched_at'] = bad
+            self.assertFalse(accepted('2027-01-04'))
+        nav.update(day='2026-11-30', fetched_at='2027-01-02T01:00:00+08:00')
+        self.assertFalse(accepted('2027-01-04'))
+        nav.update(day='2027-01-04',frequency='daily',fetched_at='2027-01-03T16:00:00Z')
+        self.assertTrue(accepted('2027-01-04'))
+        self.assertFalse(accepted('2027-01-05'))
+
     def test_nav_receipts_can_be_restored_without_unrelated_files(self):
         import os, shutil, state_sync
         from research_nav import from_archive
@@ -135,5 +189,6 @@ class ReleaseGate(unittest.TestCase):
             nav=from_archive(restored/item.path,'2026-12-16')
             self.assertEqual((nav['day'],nav['frequency'],nav['count']),('2026-11-30','monthly',27))
             self.assertEqual(len(nav['ranks']['3m']),5)
+            self.assertIsNone(from_archive(restored/item.path,'2027-01-04'))
             (dest/doc['sources'][0]['file']).write_bytes(b'changed')
             with self.assertRaises(ValueError):state_sync._pack(Path(tmp),item,Path(tmp))

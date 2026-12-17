@@ -109,6 +109,35 @@ test('daily research is owner-only and isolates mismatched prices, dates and fut
   }
 });
 
+test('NAV uses Taipei calendar boundaries without hiding a good same-day stock pack', async () => {
+  const day='2027-01-04', market={day,index_close:100};
+  const nav={day:'2026-11-30',frequency:'monthly',fetched_at:'2026-12-14T15:38:33Z'};
+  const research={schema:'research-daily/v1',day,market,nav};
+  deps.screensPack={schema:'market-screens-pack/v1',data_date:day,research};
+  deps.marketPack={overview:{analysis:{meta:{cutoff_date:day},daily:[{date:day,close:100}]}}};
+  async function check(expected) {
+    const data=await (await visit('/api/research-desk/daily',OWNER,'owner')).json();
+    assert.deepEqual(data.market,market);
+    assert.deepEqual(data.nav,expected);
+  }
+  try {
+    await check(null);
+    nav.fetched_at='2027-01-02T10:00:00+08:00';
+    await check(null);
+    nav.day='2026-12-31';
+    nav.fetched_at='2026-12-31T16:00:00Z';
+    await check(nav);
+    for(const time of ['2026-12-31T15:59:59Z','2027-01-04T16:00:00Z','2027-01-03T12:00:00']) {
+      nav.fetched_at=time;
+      await check(null);
+    }
+    Object.assign(nav,{day,frequency:'daily',fetched_at:'2027-01-03T16:00:00Z'});
+    await check(nav);
+  } finally {
+    delete deps.screensPack; delete deps.marketPack;
+  }
+});
+
 test('V2 stock page reuses the original research book, not the classic template', async () => {
   const { researchStockPage } = await import('../lib/build-page.js');
   const html=readFileSync(new URL('../../web/v2/replay/index.html',import.meta.url),'utf8');
