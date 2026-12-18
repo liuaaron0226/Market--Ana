@@ -767,7 +767,93 @@
   }
   let selectedStock=null,selectedPeriod=null;
   const stockHistory=document.querySelector('[data-study=stock]');
+  function showPicksV2(data, v2) {
+    selectedPeriod=data.period;
+    const picksRoot=$('picks');
+    const reg=v2.regime||{};
+    if(v2.day!==data.day){
+      stockHistory.hidden=true;selectedStock=null;picksRoot.textContent='選股與收盤日期不同，暫不顯示。';return;
+    }
+    const banner=el('details',null,'pbStrip');
+    const top=el('summary');
+    top.append(el('strong',reg.label||'大盤待確認'),el('span',`總水位 ${reg.exposure_min_pct??'—'}–${reg.exposure_max_pct??'—'}%`));
+    banner.append(top);
+    if(reg.summary)banner.append(el('p',reg.summary));
+    banner.append(el('small',`篩選 ${v2.universe_count??'—'} 檔 · 單筆風險 ≤ ${reg.risk_per_trade_pct??'—'}% · ${reg.stop_mode_label||'—'}`));
+    const tabsHost=el('div',null,'pbStrategies');
+    picksRoot.replaceChildren(banner,tabsHost);
+    const order=Array.isArray(v2.order)&&v2.order.length?v2.order:Object.keys(v2.strategies||{});
+    const short={breakout:'突破',pullback:'回測',inst_wave:'法人',growth:'成長',short_mom:'短線'};
+    const labels=Object.fromEntries(order.map(k=>[k,short[k]||v2.strategies?.[k]?.name||k]));
+    const firstActive=order.find(k=>v2.strategies?.[k]?.items?.length)||order[0];
+    tabs(tabsHost,'kind',labels,firstActive,(body,key)=>{
+      const group=v2.strategies?.[key]||{},items=group.items;
+      selectedStock=null;
+      const term=el('div',null,'line pickTerm');
+      const hasPeriod=Boolean(items?.length && selectedPeriod?.stocks?.[items[0]?.code]);
+      stockHistory.hidden=!hasPeriod;
+      term.append(el('small',[group.name,group.term].filter(Boolean).join(' · '),'term'),stockHistory);
+      body.append(term);
+      if (!Array.isArray(items) || !items.length) {
+        body.append(el('p',group.empty_reason||'今日全市場大量股無符合條件標的，建議空手等待。','pickEmpty'));
+        return;
+      }
+      const card=el('article'),pos=el('small',null,'pickPosition');
+      pos.setAttribute('aria-live','polite');
+      const dots=items.map(()=>el('i'));
+      let i=0;
+      function show(n) {
+        if (n<0 || n>=items.length) return;
+        const direction=Math.sign(n-i);
+        if (direction && !reduceMotion.matches) {
+          card.getAnimations().forEach(animation=>animation.cancel());
+          card.animate([{transform:`translate3d(${direction*38}%,0,0) scale(.97)`,opacity:.66},
+            {transform:`translate3d(${-direction*1.2}%,0,0)`,opacity:1,offset:.74},{transform:'none'}],
+            {duration:390,easing:'cubic-bezier(.2,.78,.26,1)'});
+        }
+        i=n;const r=items[i];selectedStock=r;
+        stockHistory.hidden=!selectedPeriod?.stocks?.[r.code];
+        dots.forEach((dot,j)=>dot.classList.toggle('here',j===i));
+        pos.replaceChildren(...dots,` ${i+1} / ${items.length}`);
+        card.setAttribute('aria-label',`${r.name}，第 ${i+1} 檔，共 ${items.length} 檔`);
+        card.replaceChildren();delete card.dataset.pick;
+        if (!/^\d{4}$/.test(r.code) || r.trend?.length!==20 || r.trend.at(-1)[0]!==data.day) {
+          card.textContent='個股價格未能核對。';return;
+        }
+        card.dataset.pick=r.code;
+        card.classList.add('pbPick');
+        const heading=el('div',null,'pbPickTitle');
+        const stock=el('a',r.name);stock.href=stockUrl(r.code,'ideas');
+        stock.append(el('small',` ${r.code} ›`));
+        const name=el('h3');name.append(stock);
+        const price=el('strong',num(r.close)),move=el('small',pct(r.day_chg_pct));
+        move.dataset.sign=sign(r.day_chg_pct);price.append(move);
+        heading.append(name,price);
+        const figure=priceFigure(r.trend.map(([d,v])=>({date:d,value:v})),r);
+        const directive=window.stockPlaybook?.renderCompactDirective?.(r.action_plan,{figure,trend:r.trend});
+        const why=el('details',null,'pbReasons');
+        const summary=el('summary','入選依據');summary.append(el('span',`選股 ${num(r.score,0)} 分`));
+        why.append(summary);
+        if(group.subtitle)why.append(el('p',group.subtitle));
+        if(Array.isArray(r.tags)&&r.tags.length)why.append(el('p',r.tags.join(' · ')));
+        if(r.action_plan?.headline)why.append(el('p',r.action_plan.headline));
+        card.append(heading,figure,directive||el('p','本次無操作劇本。','verdict'),why);
+      }
+      body.append(card);
+      if (items.length>1) {
+        body.append(pos);
+        window.researchSwipe(card,step=>{
+          if(i+step<0 || i+step>=items.length)return false;
+          show(i+step);return true;
+        });
+      }
+      show(0);
+    });
+  }
   function showPicks(data) {
+    if (data?.screener_v2?.version==='screener-v2' && data.screener_v2.strategies) {
+      return showPicksV2(data, data.screener_v2);
+    }
     selectedPeriod=data.period;
     const titles={day:'弱市突破 · 下一交易日盤前觀察',swing:'回測後轉強 · 4～5 日',short:'順勢波段 · 2～4 週',
       mid:'成長與籌碼 · 1～6 個月',long:'現金流與估值 · 1 年以上'};
@@ -847,7 +933,50 @@
     }
     body.append(rows);
   }
-  function fundChanges(box,focus){
+  const fundPeriods={'1m':'1 月','3m':'3 月','6m':'6 月','1y':'1 年',ytd:'今年'};
+  function returnView(){
+    const value=new URLSearchParams(location.search).get('fundView');
+    if(!value)return null;
+    const url=new URL(location.href);url.searchParams.delete('fundView');
+    history.replaceState(history.state,'',url);
+    const match=/^(1m|3m|6m|1y|ytd)~(\d{5}A)~(changes|all|exit|new|monthly|shares|weights|history(?:1m|3m|6m|1y|ytd))~(\d{1,3})$/.exec(value);
+    if(!match)return null;
+    const [,period,code,view,page]=match;
+    return {period,code,view,page:Number(page)};
+  }
+  function constituent(code,fund,view,page=0,cls='row'){
+    if(!/^\d{4}$/.test(code))return el('div',null,cls);
+    const row=el('a',null,cls);
+    if($('ideas').hidden){row.href=stockUrl(code,'market');return row;}
+    const period=$('navRanks').querySelector('[data-period][aria-pressed=true]')?.dataset.period||'3m';
+    const state=[period,fund,view,page].join('~');
+    const target=new URL(stockUrl(code,'ideas'),location.href);target.searchParams.set('fundView',state);
+    row.href=target.pathname+target.search+target.hash;
+    row.onclick=e=>{
+      if(e.defaultPrevented||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;
+      const here=new URL(location.href);here.searchParams.set('fundView',state);
+      history.replaceState(history.state,'',here);
+    };
+    return row;
+  }
+  function fundList(body,items,render,initial,daily=false){
+    if(!items.length)return;
+    const cards=el('div',null,'fundViewport '+(daily?'holdingRows':'archiveRows'));
+    const pages=[],pager=el('div',null,'fundPager');
+    items.forEach((item,i)=>{
+      if(i%5===0)pages.push(el('div'));
+      pages.at(-1).append(render(item,pages.length-1));
+    });
+    body.append(cards,pager);
+    const range=el('input');range.type='range';range.min=0;range.max=pages.length-1;
+    const go=window.fundPages(cards,pages,initial,index=>{
+      range.value=index;pager.textContent=pages.length>1?`${index+1} / ${pages.length}`:'';
+    });
+    if(pages.length>1&&daily){
+      range.setAttribute('aria-label','持股頁次');range.oninput=()=>go(+range.value);body.append(range);
+    }
+  }
+  function fundChanges(box,focus,code,restore){
     const cutoff=$('ideaDay').textContent;
     if(!isCurrent(cutoff)||!monthlyRanking({FOCUS:focus})||!navAvailableAt(focus.nav,cutoff,focus.checked)){
       box.textContent='本期沒有可核對的持股揭露。';return;
@@ -858,39 +987,43 @@
       if(focus.profiles[f.code]?.day===focus.nav.day)select.add(new Option(`${f.code} ${f.name}`,f.code));
     }
     if(!select.length){box.textContent='本期未取得持股。';return;}
-    function rows(items,format){
-      const cards=el('div',null,'flowPages'),pager=el('div',null,'rankPosition');
-      for(const h of items){
-        const row=el('div',null,'row'),name=el('span',h.name),[prev,change,delta]=format(h);
+    if(code&&[...select.options].some(o=>o.value===code))select.value=code;
+    else if(code){box.textContent='這檔基金尚無可查的月報前十。';return;}
+    function rows(view,items,format){
+      fundList(detail,items,(h,page)=>{
+        const row=constituent(h.code,select.value,view,page),name=el('span',h.name),[prev,change,delta]=format(h);
         name.append(el('small',prev));const value=el('b',change);value.dataset.sign=sign(delta);
-        row.append(name,value);cards.append(row);
-      }
-      detail.append(cards,pager);flowPages(cards,pager);
+        row.append(name,value);return row;
+      },restore?.view===view?restore.page:0);
     }
     select.onchange=()=>{
       const p=focus.profiles[select.value],d=p.daily;
       detail.replaceChildren();
       if(date(d?.previous)&&date(d.day)&&d.previous<d.day&&d.day<=cutoff&&isCurrent(d.day)){
         detail.append(el('h3','股數變化'),el('small',`${d.previous} 至 ${d.day} · 申贖調整估計`));
-        rows(d.moves.filter(r=>Number.isFinite(r.raw)&&Number.isFinite(r.adjusted)),h=>[
+        rows('shares',d.moves.filter(r=>Number.isFinite(r.raw)&&Number.isFinite(r.adjusted)),h=>[
           `原始 ${num(h.raw,0)} 股`,`${num(h.adjusted,0)} 股`,h.adjusted]);
         detail.append(el('small','調整值不是實際買賣股數。'));
       }else detail.append(el('small','無兩日完整持股，以下比較月報。'));
       if(!date(p.previous)||p.previous>=p.day){detail.append(el('p','尚缺可比較的前期月報。'));return;}
       detail.append(el('h3','前十大持股權重'),el('small',`${p.previous} 至 ${p.day}`));
-      rows(p.moves.filter(r=>[r.prior,r.weight,r.delta].every(Number.isFinite)),h=>[
+      rows('weights',p.moves.filter(r=>[r.prior,r.weight,r.delta].every(Number.isFinite)),h=>[
         `${num(h.prior)}% → ${num(h.weight)}%`,`${h.delta>0?'+':''}${num(h.delta)} 個百分點`,h.delta]);
       for(const [label,items] of [['新進前十',p.entered],['跌出前十',p.absent]]){
-        detail.append(el('h4',label),el('p',items.map(h=>h.name).join('、')||'無'));
+        const group=el('div',items.length?null:'無','archiveGroup');
+        for(const h of items){
+          const link=constituent(h.code,select.value,'monthly',0,'');link.textContent=h.name;group.append(link);
+        }
+        detail.append(el('h4',label),group);
       }
       detail.append(el('small','權重受價格影響，跌出前十不等於清倉。'));
     };
-    box.replaceChildren(select,detail);select.onchange();
+    box.replaceChildren(select,detail);select.onchange();restore=null;
   }
-  function fundStudy(body,focus) {
+  function fundStudy(body,focus,code,initial='3m') {
     if(!monthlyRanking({FOCUS:focus})){body.textContent='本月未取得已核實基金報告。';return;}
     const {nav,profiles}=focus;
-    tabs(body,'research',{ '1m':'1 個月','3m':'3 個月','6m':'6 個月','1y':'1 年',ytd:'今年'},'3m',(box,k)=>{
+    tabs(body,'research',{ '1m':'1 個月','3m':'3 個月','6m':'6 個月','1y':'1 年',ytd:'今年'},initial,(box,k)=>{
       const codes=nav.ranks[k]||[],day=date(nav.asOf?.[k]||nav.day);
       if (!codes.length || !day) {box.textContent='此期間沒有完整排行。';return;}
       const chart=el('div',null,'fundHistory'),detail=el('div');
@@ -903,7 +1036,7 @@
         if(!p?.latest?.length || !date(p.day) || p.day>day){detail.textContent='本期尚無持股明細。';return;}
         detail.append(el('h3',`${r.name} · 前五大持股`),el('small',p.day));
         for(const h of p.latest.slice(0,5)){
-          const row=el('div',null,'row');row.append(el('span',`${h.name} ${h.code}`),el('b',Number.isFinite(h.weight)?`${num(h.weight)}%`:'—'));detail.append(row);
+          const row=constituent(h.code,r.code,'history'+k);row.append(el('span',`${h.name} ${h.code}`),el('b',Number.isFinite(h.weight)?`${num(h.weight)}%`:'—'));detail.append(row);
         }
       }
       ranked.forEach((r,i)=>{
@@ -912,7 +1045,7 @@
         const score=el('b',pct(v));score.dataset.sign=sign(v);score.style.setProperty('--share',Math.abs(v)/top);
         button.append(el('span',i+1,'rankMedal'),text,score);button.onclick=()=>show(r);chart.append(button);
       });
-      show(ranked[0]);
+      show(ranked.find(r=>r.code===code)||ranked[0]);
     });
   }
   let studyData;
@@ -922,15 +1055,20 @@
       return {layers:p.CHAIN.layers,FOCUS:{checked:p.FOCUS.checked,nav:p.FOCUS.nav,profiles:p.FOCUS.profiles}};
     }).catch(e=>{studyData=null;throw e;});
   }
-  function dailyPositions(box,report,requested){
-    const picker=el('select'),detail=el('div'),foot=el('div',null,'line holdingFoot');
+  function fundFoot(code){
+    const foot=el('div',null,'line holdingFoot');
+    const monthly=el('button','月報前十 ›','historyLink'),history=el('button','歷史績效 ›','historyLink');
+    monthly.onclick=()=>study('monthly',code());history.onclick=()=>study('funds',code());
+    foot.append(monthly,history);return foot;
+  }
+  function dailyPositions(box,report,requested,restore){
+    const picker=el('select'),detail=el('div'),foot=fundFoot(()=>picker.value);
+    box.classList.add('fundStudy');
     picker.id='holdingFund';picker.setAttribute('aria-label','選擇主動 ETF');
     for(const fund of report.funds)picker.add(new Option(`${fund.code} ${fund.name}`,fund.code));
     if(requested&&!report.funds.some(f=>f.code===requested))picker.add(new Option(`${requested} · 無持股資料`,requested));
     if(requested)picker.value=requested;
-    const monthly=el('button','月報前十 ›','historyLink');
-    monthly.onclick=()=>study('monthly',picker.value);
-    foot.append(el('small',`可比 ${report.count}/${report.universe} · ${report.cutoff.slice(5).replace('-','/')} 更新 ${report.current} 檔`),monthly);
+    foot.prepend(el('small',`可比 ${report.count}/${report.universe} · ${report.cutoff.slice(5).replace('-','/')} 更新 ${report.current} 檔`));
     const kinds={up:'增加',down:'減少',new:'新進',exit:'退出',same:'不變'};
     const signed=(v,d=0)=>`${v>0?'+':''}${num(v,d)}`;
     picker.onchange=()=>{
@@ -952,20 +1090,24 @@
       detail.append(summary);
       if(!changes)detail.append(el('p','兩日股數沒有變化。'));
       const group=el('div');detail.append(group);
-      tabs(group,'move',{changes:'異動',new:'新進',exit:'退出',all:'全部'},changes?'changes':'all',(content,kind)=>{
-        const cards=el('div',null,'flowPages holdingRows'),pager=el('div',null,'rankPosition');
-        for(const h of f.items){
-          if(kind==='changes'?h.delta===0:kind!=='all'&&h.kind!==kind)continue;
-          const row=el('div',null,'row'),title=el('span',h.name),data=el('span');
+      const initial=restore?.view||(changes?'changes':'all');
+      const max=Math.max(1,...f.items.map(h=>Math.max(h.prior,h.weight)));
+      tabs(group,'move',{changes:'異動',new:'新進',exit:'退出',all:'全部'},initial,(content,kind)=>{
+        const items=f.items.filter(h=>kind==='all'||(kind==='changes'?h.delta!==0:h.kind===kind));
+        if(!items.length){content.append(el('p',kind==='changes'?'兩日股數沒有變化。':`本期沒有${kind==='exit'?'退出':'新進'}。`));return;}
+        if(kind==='all')items.sort((a,b)=>b.weight-a.weight);
+        fundList(content,items,(h,page)=>{
+          const row=constituent(h.code,f.code,kind,page,'row positionLink'),title=el('span',h.name),data=el('span');
           const diff=el('b',`${signed(h.delta)} 股`);diff.dataset.sign=sign(h.delta);
-          title.append(el('small',`${h.code} · ${kinds[h.kind]}`));
-          data.append(diff,el('small',`${num(h.before,0)} → ${num(h.shares,0)} 股`));
-          const weight=el('small',`權重 ${num(h.prior)}% → ${num(h.weight)}%`);
-          if(Number.isFinite(h.adjusted))weight.append(el('span',`申贖調整估計 ${signed(h.adjusted,2)} 股`));
-          row.append(title,data,weight);cards.append(row);
-        }
-        if(!cards.childElementCount){content.append(el('p',kind==='changes'?'兩日股數沒有變化。':`本期沒有${kind==='exit'?'退出':'新進'}。`));return;}
-        content.append(cards,pager);flowPages(cards,pager);
+          const change=h.before>0&&h.delta!==0?` · ${signed(h.delta/h.before*100,2)}%`:'';
+          title.append(el('small',`${h.code} · ${kinds[h.kind]}${change}`));
+          data.append(diff,el('small',`權重 ${num(h.prior)}% → ${num(h.weight)}%`));
+          const meter=el('span',null,'weightMeter');
+          meter.style.setProperty('--now',h.weight/max);meter.style.setProperty('--was',h.prior/max);
+          const shares=el('small',`${num(h.before,0)} → ${num(h.shares,0)} 股`);
+          if(Number.isFinite(h.adjusted))shares.append(el('span',`申贖調整估計 ${signed(h.adjusted,2)} 股`));
+          row.append(title,data,meter,shares);return row;
+        },restore?.page||0,true);
       });
       const [name,url]={
         report:['SheenArtem 公開彙整','https://github.com/SheenArtem/TWActiveETFCrawler'],
@@ -976,9 +1118,9 @@
       link.href=url;link.target='_blank';link.rel='noopener noreferrer';
       source.append(link,' · 股數差不等於實際買賣。');detail.append(source);
     };
-    box.replaceChildren(picker,detail,foot);picker.onchange();
+    box.replaceChildren(picker,detail,foot);picker.onchange();restore=null;
   }
-  async function study(mode,code) {
+  async function study(mode,code,restore) {
     const item=selectedStock,box=el('div',null,'study');
     $('chipTitle').textContent=mode==='stock'?(item?.name||'個股歷史'):'主動 ETF 歷史研究';
     $('chipBody').replaceChildren(box);box.textContent='載入歷史資料…';presentSheet();
@@ -988,35 +1130,37 @@
       const report=await read('/api/research-desk/holdings').catch(()=>null);
       if(!box.isConnected||!sheet.open)return;
       if(report?.funds?.length&&isCurrent(report.cutoff)&&report.cutoff===$('ideaDay').textContent){
-        dailyPositions(box,report,code);return;
+        dailyPositions(box,report,code,restore);return;
       }
-      if(code){
-        const fallback=el('button','查看封存月報');fallback.onclick=()=>study('monthly',code);
-        box.replaceChildren(el('p','此期每日持股尚未就緒。'),fallback);return;
-      }
+      box.replaceChildren(el('p','此期每日持股尚未就緒。'),fundFoot(()=>code));return;
     }
     try {
       const pack=await studyPack();
       if(!box.isConnected||!sheet.open)return;
-      if(mode==='changes'||mode==='monthly'){
-        $('chipTitle').textContent=mode==='changes'?'每日持股未就緒 · 封存資料':'月報前十與歷史持股';
-        if(code&&!pack.FOCUS.profiles[code]){box.textContent='這檔基金尚無可查的月報前十。';return;}
-        fundChanges(box,pack.FOCUS);
-        const select=box.querySelector('select');
-        if(code&&select){select.value=code;select.onchange();}
-      }else fundStudy(box,pack.FOCUS);
+      if(mode==='monthly'){
+        $('chipTitle').textContent='月報前十與歷史持股';
+        fundChanges(box,pack.FOCUS,code,restore);
+      }else fundStudy(box,pack.FOCUS,code,restore?.view.slice(7));
     } catch (_) {studyData=null;box.textContent='歷史資料暫時無法載入。';}
   }
   document.querySelectorAll('[data-study]').forEach(b=>b.onclick=()=>study(b.dataset.study));
   function showNav(nav) {
-    tabs($('navRanks'),'period',{'1m':'1 月','3m':'3 月','6m':'6 月','1y':'1 年',ytd:'今年'},'3m',(body,key)=>{
+    const root=$('navRanks'),restore=returnView();
+    const keys=Object.keys(fundPeriods),bar=el('div',null,'switch'),cards=el('div',null,'fundViewport');
+    function unavailable(body,message){
+      const fallback=el('button','查看主動 ETF 明細 ›','historyLink');
+      fallback.setAttribute('aria-haspopup','dialog');fallback.onclick=()=>study('changes');
+      body.replaceChildren(el('p',message),fallback);
+    }
+    const pages=keys.map((key,i)=>{
+      const b=el('button',fundPeriods[key]);b.dataset.period=key;b.onclick=()=>go(i);bar.append(b);
+      const body=el('div'),rows=nav?.ranks?.[key]?.slice(0,5);
+      if(!rows?.length){unavailable(body,'這段期間資料未齊，不排名。');return body;}
       const monthly=nav.frequency==='monthly';
       body.append(el('small',`${monthly?'本月取得 · '+nav.day+' 月榜':nav.day+' 日榜'} · 含息淨值報酬`));
-      const rows=nav.ranks[key];
-      if (!rows?.length) body.append(el('p','這段期間資料未齊，不排名。'));
       const board=el('div',null,'fundBoard');
-      const top=Math.max(1,...(rows||[]).map(r=>Math.abs(r.pct)));
-      for (const [i,r] of (rows||[]).entries()) {
+      const top=Math.max(1,...rows.map(r=>Math.abs(r.pct)));
+      for (const [i,r] of rows.entries()) {
         const row=el('button',null,'row'),name=el('span',r.name),value=el('b',pct(r.pct));
         row.setAttribute('aria-haspopup','dialog');row.onclick=()=>study('changes',r.code);
         value.dataset.sign=sign(r.pct);value.style.setProperty('--share',Math.abs(r.pct)/top);
@@ -1025,7 +1169,21 @@
       body.append(board);
 
       if (monthly && key==='1m') body.append(el('small','月末累計報酬換算'));
+      return body;
     });
+    let go;
+    if(keys.some(k=>nav?.ranks?.[k]?.length)){
+      root.replaceChildren(bar,cards);
+      go=window.fundPages(cards,pages,keys.indexOf(restore?.period||'3m'),index=>{
+        [...bar.children].forEach((b,i)=>b.setAttribute('aria-pressed',String(i===index)));
+        moveSelection(bar.children[index]);
+      });
+    }else unavailable(root,'主動 ETF 淨值資料尚未就緒。');
+    if(restore){
+      root.scrollIntoView({block:'center'});
+      const mode=restore.view.startsWith('history')?'funds':['monthly','shares','weights'].includes(restore.view)?'monthly':'changes';
+      study(mode,restore.code,restore);
+    }
   }
   async function ideas(ticket) {
     const picks=$('picks'),ranks=$('navRanks');
@@ -1050,7 +1208,7 @@
         ranks.textContent='主動 ETF 淨值資料尚未就緒。';
         const archive=await studyPack().then(monthlyRanking).catch(()=>null);
         if(ticket===generation && archive)showNav(archive);
-      }else ranks.textContent='主動 ETF 淨值資料尚未就緒。';
+      }else showNav(null);
     } catch (_) {
       if (ticket===generation) {
         picks.textContent='尚無同日選股資料，請稍後重新整理。';ranks.textContent='主動 ETF 榜單尚未就緒。';

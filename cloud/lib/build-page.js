@@ -77,9 +77,9 @@ export const WEB_FILES = [
   "fund-distributions.js",
   // AI 產業鏈資金版圖（本人 2026-11-24，.scratch/ai-chain-map 票 01）：獨立一頁（開關 MARKET_ANA_CHAIN_MAP off／owner／all；關著時閘門擋這三個檔）
   "chain-map.html", "chain-map.css", "chain-map.js",
-  "v2/index.html", "v2/version.js", "v2/app.js", "v2/style.css", "v2/stock.css",
+  "v2/index.html", "v2/version.js", "v2/app.js", "v2/style.css", "v2/stock.css", "v2/playbook.css", "v2/stock-playbook.js",
   "v2/replay/index.html", "v2/replay/app.js", "v2/replay/style.css",
-  "v2/positions.js", "v2/quotes.js", "v2/quotes.css",
+  "v2/positions.js", "v2/quotes.js", "v2/quotes.css", "v2/funds.js", "v2/funds.css",
   "chain-roster.html", "chain-roster.css", "chain-roster.js",
 ];
 export const RETIRED = ["analysis-data.js", "chips-data.js", "dashboard-data.js", "detail-data.js", "plain-data.js", "market-data-local.js"];

@@ -2,7 +2,7 @@
 (async () => {
 'use strict';
 async function readPrivate(url) {
-  const response=await fetch(url,{credentials:'same-origin',cache:'no-store',redirect:'error',headers:{Accept:'application/json'}});
+  const response=await fetch(url,{signal:stockPage?.signal,credentials:'same-origin',cache:'no-store',redirect:'error',headers:{Accept:'application/json'}});
   if(!response.ok){
     if(response.status===404&&url.endsWith('/analysis')){
       const error=await response.json();
@@ -14,11 +14,23 @@ async function readPrivate(url) {
 }
 const embedded=!!document.getElementById('atlas');
 const accountStock=!embedded&&/^\/v2\/stock(?:\.html)?$/.test(location.pathname);
+const stockPage=accountStock?new AbortController():null;
+if(stockPage){
+  window.addEventListener('pagehide',()=>stockPage.abort(),{once:true});
+  window.addEventListener('pageshow',event=>{if(event.persisted)location.reload();});
+}
 if(location.pathname.startsWith('/v2/replay/')&&new URLSearchParams(location.search).get('research')!=='1'){
   const destination={'#watch':'portfolio','#market':'market','#today':'market','#ideas':'ideas','#funds':'ideas'}[location.hash]||'atlas';
   location.replace('/v2/#'+destination);return;
 }
 const requested=accountStock?new URLSearchParams(location.search).get('code'):null;
+const fundView=new URLSearchParams(location.search).get('fundView');
+const deskHome=accountStock&&location.hash==='#ideas'&&/^[a-z0-9]{2,3}~\d{5}A~[a-z0-9]{2,10}~\d{1,3}$/.test(fundView)
+  ? '/v2/?fundView='+encodeURIComponent(fundView) : '/v2/';
+let departure;
+if(deskHome!=='/v2/')window.navigation?.addEventListener('navigate',event=>{
+  if(!event.destination.sameDocument&&event.downloadRequest==null&&!event.defaultPrevented)departure=event.signal;
+});
 const listed=/^[0-9A-Z]{4,12}$/.test(requested||'');
 const analysis=listed?readPrivate(`/api/stocks/${requested}/analysis`).catch(()=>null):null;
 if(accountStock)document.getElementById('loadMessage').textContent='讀取個股行情…';
@@ -40,13 +52,20 @@ function priceChart(rows,compact,bars=false,daily=true){
   const hi=Math.max(...rows.map(r=>r[2])),lo=Math.min(...rows.map(r=>r[3]));
   const x=i=>5+(w-(compact?12:60))*i/(rows.length-1),y=v=>9+(hi-v)/(hi-lo||1)*(h-24);
   const band=window.researchPeriod.density(rows.map(r=>({close:r[4],volume:r[5]})));
-  let marks=band?`<rect data-density="volume" x="5" width="${w-(compact?12:60)}" y="${y(band.high)}" height="${Math.max(3,y(band.low)-y(band.high))}" fill="#d49629" opacity=".26"/>`:'';
+  let marks=band?`<rect data-density="volume" x="5" width="${w-(compact?12:60)}" y="${y(band.high)}" height="${Math.max(3,y(band.low)-y(band.high))}" fill="${bars?'#b0884e':'#d49629'}" opacity="${bars ? .09 : .26}"/>`:'';
   if(!compact){
-    for(const price of [hi,(hi+lo)/2,lo])marks+=`<path d="M3 ${y(price)}H${w-50}" stroke="var(--line)"/><text x="${w-1}" y="${y(price)+4}" text-anchor="end">${number(price,1)}</text>`;
+    for(const price of [hi,(hi+lo)/2,lo])marks+=`<path d="M3 ${y(price)}H${w-50}" stroke="var(--line)" ${bars?'stroke-dasharray="2 4"':''}/><text x="${w-1}" y="${y(price)+4}" text-anchor="end">${number(price,1)}</text>`;
     for(const i of [0,Math.floor(rows.length/2),rows.length-1])marks+=`<text x="${x(i)}" text-anchor="${i===0?'start':i===rows.length-1?'end':'middle'}" y="${h+6}">${daily?rows[i][0].slice(5):rows[i][0].slice(0,7)}</text>`;
   }
   if(bars){
-    rows.forEach(([,o,h,l,c],i)=>{const bw=Math.max(2,(x(1)-x(0))*.62),color=o===c?'var(--dim)':c>o?'var(--up)':'var(--down)';marks+=`<path d="M${x(i)} ${y(h)}V${y(l)}" stroke="${color}"/><rect x="${x(i)-bw/2}" width="${bw}" y="${y(Math.max(o,c))}" height="${Math.max(1,Math.abs(y(c)-y(o)))}" fill="${color}"/>`;});
+    const pen=window.researchInk,colors=pen.colors;
+    rows.forEach(([,o,h,l,c],i)=>{
+      const locked=h===l,rise=c===o?!(c<rows[i-1]?.[4]):c>o;
+      const height=locked?3:Math.max(1,Math.abs(y(c)-y(o))),top=locked?y(c)-1.5:y(Math.max(o,c));
+      const {width,hollow,stroke}=pen.candle(x(1)-x(0),o,c,locked,height);
+      const color=rise?colors.up:colors.down,cx=x(i);
+      marks+=`<path d="M${cx} ${y(h)}V${top}M${cx} ${top+height}V${y(l)}" stroke="${color}" stroke-width="1.1"/><rect x="${cx-(width-stroke)/2}" width="${width-stroke}" y="${top+stroke/2}" height="${height-stroke}" rx="${hollow ? .8 : .6}" fill="${hollow?(colors.paper||'var(--panel)'):color}" stroke="${color}" stroke-width="${stroke}"/>`;
+    });
   }else{
     const line=rows.map((r,i)=>`${i?'L':'M'}${x(i)} ${y(r[4])}`).join(' ');
     marks+=`<path d="${line}" fill="none" stroke="var(--accent)" stroke-width="2.2" stroke-linejoin="round"/><circle cx="${x(rows.length-1)}" cy="${y(rows.at(-1)[4])}" r="4" fill="var(--accent)"/>`;
@@ -117,10 +136,22 @@ try {
   const releaseRequest=readSnapshot('/api/research-desk/daily');
   if(listed){
     const [data,release]=await Promise.all([analysis,releaseRequest]);
+    if(stockPage.signal.aborted)return;
     const record=release.market?.period?.stocks?.[requested];
     if(!record||data?.outside||data?.qa?.blocking||(data&&data.code!==requested))return singleStock(data);
     if(data?.code===requested&&window.researchPeriod.isCurrent(data.as_of)&&data.as_of>release.day)return singleStock(data);
     if(canPreview(release,record,data))await previewStock(release.day,record,data);
+    else if(deskHome!=='/v2/'){
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    }
+    // WebKit can reject new reads between navigate and pagehide. A cancelled navigation resumes them.
+    while(departure&&!departure.aborted&&!stockPage.signal.aborted){
+      await new Promise(resolve=>{
+        departure.addEventListener('abort',resolve,{once:true});
+        stockPage.signal.addEventListener('abort',resolve,{once:true});
+      });
+    }
+    if(stockPage.signal.aborted)return;
   }
   const [release,overview,pack]=await Promise.all([releaseRequest,readSnapshot('/api/market/overview'),readPrivate('/api/research-desk/replay')]);
   if(!window.researchPeriod.isCurrent(release.day))throw new Error('month');
@@ -131,8 +162,9 @@ try {
   boot(pack,document,document.documentElement);
   try { window.researchVersion.enter(); } catch (_) { /* 儲存停用不影響研究回放 */ }
   document.getElementById('loadMessage').hidden=true;
-  window.addEventListener('pageshow',event=>{if(event.persisted)location.reload();});
+  if(!stockPage)window.addEventListener('pageshow',event=>{if(event.persisted)location.reload();});
 } catch (error) {
+  if(stockPage?.signal.aborted)return;
   if(host)throw error;
   if(quickOpen){
     const more=document.getElementById('more');more.disabled=false;more.textContent='重試深入研究';
@@ -270,7 +302,7 @@ function canPreview(release,record,data){
 function previewStock(day,record,data){
   const $=id=>document.getElementById(id),book=$('book'),more=$('more');
   const from=['#ideas','#portfolio','#market','#atlas'].includes(location.hash)?location.hash:'#market';
-  const back=document.querySelector('#replayBar a');back.href='/v2/'+from;
+  const back=document.querySelector('#replayBar a');back.href=deskHome+from;
   const rows=record.daily,tail=rows.at(-1),revenue=record.revenue?.filter(r=>r[0]<=day).at(-1);
   const pct=100*(tail[4]/rows.at(-2)[4]-1);
   document.body.dataset.ready='true';$('loadMessage').hidden=true;
@@ -280,6 +312,11 @@ function previewStock(day,record,data){
   $('ticker').textContent=requested+'　'+day;
   $('delta').textContent='日漲跌 '+signed(pct);$('delta').dataset.dir=dir(pct);
   $('smallPlot').innerHTML=priceChart(rows.slice(-40),true);
+  const quick=$('quickPlaybook');
+  if(quick&&data.action_plan&&window.stockPlaybook){
+    quick.onpointerdown=quick.ontouchmove=e=>e.stopPropagation();
+    window.stockPlaybook.renderPlaybook(quick,data,{code:requested});
+  }
   const facts=[['營收年增',signed(revenue?.[3]),revenue?.[3]],['當日成交股數',number(tail[5],0),null],
     ['外資淨股數',netText(tail[6],'股'),tail[6]],['投信淨股數',netText(tail[7],'股'),tail[7]]];
   $('quickFacts').replaceChildren(...facts.map(([label,text,value])=>{
@@ -301,7 +338,7 @@ function previewStock(day,record,data){
 function singleStock(data){
   const $=id=>document.getElementById(id),code=requested;
   const entry=document.querySelector('#replayBar a');
-  entry.href='/v2/'+(['#ideas','#portfolio','#market','#atlas'].includes(location.hash)?location.hash:'#market');
+  entry.href=deskHome+(['#ideas','#portfolio','#market','#atlas'].includes(location.hash)?location.hash:'#market');
   document.body.dataset.ready='true';
   for(const node of document.querySelectorAll('body > :not(dialog,#replayBar)'))node.hidden=true;
   const panel=$('pulse'),body=$('pulseBody');
@@ -329,6 +366,8 @@ function singleStock(data){
   message.append(value,stamp);
   const chart=document.createElement('div');chart.className='singleChart';
   body.append(chart);
+  const plan=data.action_plan&&window.stockPlaybook?.renderPlaybook(chart,data,{code});
+  if(plan?.querySelector('.pbChart'))minutes.hidden=true;
   const facts=data.facts?.data_date===data.as_of?data.facts:null;
   if(facts?.summary?.length){
     const summary=el('details');summary.append(el('summary','','基本面與技術摘要'));
@@ -349,9 +388,10 @@ function singleStock(data){
   if(!last||last.date!==data.as_of||last.close!==price||bars.some((r,i)=>!/^\d{4}-\d{2}-\d{2}$/.test(r.date)||
       (i&&r.date<=bars[i-1].date)||![r.open,r.high,r.low,r.close].every(v=>Number.isFinite(v)&&v>0)||
       r.low>Math.min(r.open,r.close)||r.high<Math.max(r.open,r.close))){chart.textContent='K 線尚未核對。';return;}
+  if(plan?.querySelector('.pbChart'))return;
   const rail=document.createElement('div');rail.className='switch singleCycle';
   const candles=bars.map(r=>({...r,t:r.date,label:r.date}));
-  const plot=new window.KChart(chart,{height:()=>Math.min(300,innerHeight*.32),macd:false,inlineAxis:true,
+  const plot=new window.KChart(chart,{deskInk:window.researchInk,height:()=>Math.min(300,innerHeight*.32),macd:false,inlineAxis:true,
     fitCandles:true,twoAxisPinch:true,legend:false,maPeriods:window.researchChart.ma});
   for(const unit of ['日','週','月']){
     const b=document.createElement('button');b.textContent=unit+' K';b.dataset.unit=unit;rail.append(b);
@@ -362,7 +402,6 @@ function singleStock(data){
   }
   chart.before(rail);rail.firstChild.click();
   if(!minutes.hidden)rail.prepend(minutes);
-  window.addEventListener('pageshow',event=>{if(event.persisted)location.reload();});
 }
 
 function applyCurrentMonth(pack,release,overview){
@@ -1396,10 +1435,13 @@ function hideBook(){
   savingFocus?.focus({preventScroll:true});
 }
 function expand(){
-  const y=lift.getBoundingClientRect().top;
+  const y=REDUCED?0:lift.getBoundingClientRect().top;
   book.classList.add('full');$('#brief').hidden=true;$('#study').hidden=false;
   renderStudy();
-  if(!REDUCED)lift.animate([{transform:`translateY(${y-lift.getBoundingClientRect().top}px)`},{transform:'none'}],{duration:420,easing:EASE});
+  if(!REDUCED){
+    const dy=y-lift.getBoundingClientRect().top;
+    if(Math.abs(dy)>1)lift.animate([{transform:`translateY(${dy}px)`},{transform:'none'}],{duration:280,easing:EASE});
+  }
 }
 $('#more').onclick=expand;$('#return').onclick=hideBook;
 book.oncancel=e=>{e.preventDefault();hideBook();};
@@ -1414,7 +1456,7 @@ for(const handle of [$('#grip'),$('#brief'),$('#dHead',detail),$('#picker header
 }
 bindDrag(lift,book,hideBook,expand);
 function refreshBook(){
-  refreshWatch();
+  if(!quickOpen)refreshWatch();
   const b=BOOK[stock],s=STK.tw[stock],i=S.mi,p=b.price[MONTHS[i]],d=valAt('S:'+stock,'chg');
   $('#company').textContent=s.name;$('#price').textContent=fmtPrice(p?.[1]);
   $('#role').textContent=short(BY[origin])+'  /  '+s.roles[origin];
@@ -1505,7 +1547,7 @@ function renderStudy(switching=false){
   const basis=tab===1?last:tab===5?thisMonth:dataAt(i).end;
   $('#studyStamp').textContent=tab===5?`${thisMonth} · 個股消息`:`${basis.startsWith(thisMonth)?'資料日':'最近完整資料'} ${basis}`;
   book.classList.toggle('techOpen',tab===1);
-  if(tab!==1){book.classList.remove('focused');kplot?.cancelDrawing();if(kplot)showTools(false);}
+  if(tab!==1&&chartPanel.isConnected){book.classList.remove('focused');kplot?.cancelDrawing();if(kplot)showTools(false);}
   tabs.style.setProperty('--selected',tab);
   [...tabs.children].forEach((btn,k)=>btn.setAttribute('aria-pressed',k===tab));
   page.dataset.view=String(tab);
@@ -1518,6 +1560,7 @@ function renderStudy(switching=false){
   let body='';
   if(tab===0||tab===1){
     if(tab===0){
+      if(accountStock)body+='<div id="playbookSlot"></div>';
       body+=pricePlan(stock,i)+performanceCard(i,delta,valAt('N:'+origin,'chg',i));
     }
     if(p && rows.length>=2){
@@ -1538,6 +1581,17 @@ function renderStudy(switching=false){
     body='<div id="stockEvents" aria-live="polite">讀取個股消息…</div>';
   }
   page.innerHTML=body;
+  if(tab===0&&accountStock&&window.stockPlaybook){
+    const slot=$('#playbookSlot',page),quick=$('#quickPlaybook .playbookCard');
+    if(quick?.dataset.playbook===stock)slot.append(quick);
+    else {
+      const strip=$('.pricePlan .levelStrip',page),record=levelAt(stock,i);
+      if(strip&&record&&window.stockPlaybook.renderQuote(strip,stock,barsAt(stock,i,'日'),record)){
+        strip.className='quotePlot';
+        $('.overviewK',page)?.remove();
+      }
+    }
+  }
   if(tab===5){
     const code=stock,host=$('#stockEvents');
     stockNews(code,host,{active:()=>host.isConnected&&stock===code,sector:`產業鏈　${short(BY[origin])}`,
@@ -1546,7 +1600,7 @@ function renderStudy(switching=false){
   if($('#chartSlot'))mountChart();
   const evidence=$('#signalBasis',page);
   if(evidence)evidence.ontoggle=()=>{if(evidence.open)$('.examples',evidence).innerHTML=pastSetups(stock,i);};
-  if(tab===0)connectChart(rows);
+  if(tab===0&&$('.overviewK',page))connectChart(rows);
   if(tab!==5)studyPages.set(tab,[...page.childNodes]);
 }
 function selectTab(b){
@@ -2962,7 +3016,20 @@ function sizePlot(){return Math.max(92,inside('#pricePane').clientHeight);}
 function mountChart(){
   $('#chartSlot').append(chartPanel);
   if(!kplot){
-    kplot=new window.KChart(inside('#pricePane'),{height:sizePlot,periodStudies:true,densityBand:chartBand,twoAxisPinch:true,macd:false,inlineAxis:true,fitCandles:true,legend:false,
+    // 更換週期時，資料、布林與畫線必須屬於同一根末日才可顯示。
+    class StudyPlot extends window.KChart {
+      draw(){if(!this.loading)super.draw();}
+      load(rows,marks){
+        this.loading=true;
+        try{
+          this.cancelDrawing();
+          this.setData(rows,{unit:interval,count:innerWidth<600?48:80});
+          bands=this.boll;this.boll=shownBands?bands:[];
+          this.setDrawings(marks);
+        }finally{this.loading=false;}
+      }
+    }
+    kplot=new StudyPlot(inside('#pricePane'),{deskInk:window.researchInk,height:sizePlot,periodStudies:true,densityBand:chartBand,twoAxisPinch:true,macd:false,inlineAxis:true,fitCandles:true,legend:false,
       maPeriods:periodList(),maColors:maPalette,studyHost:inside('#osc'),volumeKind:'volume',studies:['volume','macd','kd','rsi','foreign','trust'],selectionRoots:[chartPanel],onDraw:readChart,
       studyHeight:()=>paneHeight,
       onView:(a,b)=>{inside('#pricePane').setAttribute('aria-label',a&&b?`可見區間 ${a.t} 至 ${b.t}`:'尚無資料');},
@@ -2970,12 +3037,10 @@ function mountChart(){
     for(const chip of chartPanel.querySelectorAll('.chart-chip'))chip.replaceWith(el('span','indicatorName',chip.textContent));
     configurePanes(kplot.studies);
   }
-  showTools(false);kplot.cancelDrawing();kplot.setDrawings([]);
+  showTools(false);
   const rows=barsAt(stock,S.mi,interval);
   markKey=stock+':'+interval+':'+rows.at(-1)?.t;
-  kplot.setData(rows,{unit:interval,count:innerWidth<600?48:80});
-  bands=kplot.boll;kplot.boll=shownBands?bands:[];
-  kplot.setDrawings(chartMarks.get(markKey)||[]);
+  kplot.load(rows,chartMarks.get(markKey)||[]);
   chartPanel.querySelectorAll('[data-cycle]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.cycle===interval));
   inside('#enlarge').textContent=book.classList.contains('focused')?'縮回':'放大';
   setOverlays();
@@ -3812,7 +3877,7 @@ const marketDesk=(()=>{
     const code=new URLSearchParams(location.search).get('code');
     if(accountStock){
       const from=['#ideas','#portfolio','#market','#atlas'].includes(location.hash)?location.hash:'#market';
-      const back=$('#replayBar a');back.href='/v2/'+from;
+      const back=$('#replayBar a');back.href=deskHome+from;
       S.mi=N-1;
       let dialog=book;
       if(code && Object.hasOwn(BOOK,code)){

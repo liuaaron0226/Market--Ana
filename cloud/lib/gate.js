@@ -13,7 +13,7 @@ import { defaultLiveQuoteService } from "./live-quotes.js";
 import { fetchTickPage } from "./live-ticks.js";
 import { loadHourly, withToday } from "./hourly-candles.js";
 import { defaultIndexLiveService } from "./index-live.js";
-import { researchDeskVisible, analysisHidden, brokerBranchesVisible, chainMapVisible, impactWatchVisible, indexIntradayVisible, liveChartsVisible, liveQuotesVisible, marketBriefVisible, marketNewsVisible, policyForViewer, releasePolicy, stockEtfsVisible, stockFactsVisible, stockFundsVisible, stockSignalsVisible } from "./release-policy.js";
+import { actionPlanV2Visible, researchDeskVisible, analysisHidden, brokerBranchesVisible, chainMapVisible, impactWatchVisible, indexIntradayVisible, liveChartsVisible, liveQuotesVisible, marketBriefVisible, marketNewsVisible, policyForViewer, releasePolicy, stockEtfsVisible, stockFactsVisible, stockFundsVisible, stockSignalsVisible } from "./release-policy.js";
 import { isOwnerEmail } from "./owner.js";
 import { researchReplay } from "./research-replay.js";
 import { researchPositions } from "./research-positions.js";
@@ -399,11 +399,13 @@ async function handleStockApi(request, env, path, email, deps, options = {}) {
   // 五塊新功能的資料（signals）同樣寫法，看它自己那一個開關。
   let body = typeof result === "string" ? result : JSON.stringify(result);
   const dropStrategy = !releasePolicy(env).features.strategy_v1;
+  const dropActionPlan = !actionPlanV2Visible(env, options.isOwner);
   const dropFacts = !stockFactsVisible(env, options.isOwner);
   const dropSignals = !stockSignalsVisible(env, options.isOwner);
-  if (dropStrategy || dropFacts || dropSignals) {
+  if (dropStrategy || dropActionPlan || dropFacts || dropSignals) {
     const projected = typeof result === "string" ? JSON.parse(result) : { ...result };
     if (dropStrategy) delete projected.strategy;
+    if (dropActionPlan) delete projected.action_plan;
     if (dropFacts) delete projected.facts;
     if (dropSignals) delete projected.signals;
     body = JSON.stringify(projected);
@@ -813,7 +815,7 @@ function navAvailableAt(nav, day) {
   return nav.day === previousEnd || nav.day === currentEnd.toISOString().slice(0, 10);
 }
 
-function dailyResearch({ screensPack, marketPack }) {
+function dailyResearch({ screensPack, marketPack }, showPlan) {
   const analysis = marketPack?.overview?.analysis;
   const day = analysis?.meta?.cutoff_date;
   const research = screensPack?.research;
@@ -825,7 +827,9 @@ function dailyResearch({ screensPack, marketPack }) {
   const close = analysis.daily?.find(row => row.date === day)?.close;
   const matching = market?.day === day && Number.isFinite(close) && close > 0 && market.index_close === close;
   const known = navAvailableAt(nav, day);
-  return json(200, { schema, day, market: matching ? market : null, nav: known ? nav : null });
+  const visible = matching ? { ...market } : null;
+  if (visible && (!showPlan || visible.screener_v2?.day !== day)) delete visible.screener_v2;
+  return json(200, { schema, day, market: visible, nav: known ? nav : null });
 }
 
 async function handleScreensApi(request, env, path, email, deps) {
@@ -1135,7 +1139,7 @@ export async function handle(request, env, next, deps = defaultDeps) {
           const report = await researchPositions(env.STATE, deps.marketPack?.overview?.analysis).catch(() => null);
           return report ? json(200, report) : fail(503, '沒有可核對的每日持股');
         }
-        return dailyResearch(deps);
+        return dailyResearch(deps, actionPlanV2Visible(env, isOwner));
       }
       if (!path.startsWith('/v2/')) return fail(404, '找不到');
       const asset = await next();

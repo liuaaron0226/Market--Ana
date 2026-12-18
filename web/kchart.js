@@ -207,7 +207,8 @@
     maColors(readColor = css) {
       const fallback = ['--accent', '--gold', '--study-dif', '--dim', '--ma-purple', '--ma-teal', '--ma-brown', '--ma-rose'];
       const resolve = value => (String(value).startsWith('--') ? readColor(value) : value);
-      return this.maPeriods.map((_, index) => resolve((this.maColorList && this.maColorList[index]) || fallback[index % fallback.length]) || readColor('--dim'));
+      const palette = this.opts.deskInk?.colors;
+      return this.maPeriods.map((p, index) => palette?.ma[p] || resolve((this.maColorList && this.maColorList[index]) || fallback[index % fallback.length]) || readColor('--dim'));
     }
     // 判斷線帶 ma、而且自設清單裡已經有同一期數、那條均線也算得出來：合成一條（不另外畫、圖例併到那條均線）。
     // 算不出來（載入的 K 棒不夠）就不合成，照 curveOf 的規則退回畫預測給的那一個價，預測線不會整條不見
@@ -449,6 +450,7 @@
         if (!colors.has(name)) colors.set(name, style.getPropertyValue(name).trim());
         return colors.get(name);
       };
+      const pen = !this.line && this.opts.deskInk, palette = pen ? pen.colors : null;
       const W = this.host.clientWidth || 600, H = this.opts.height ? this.opts.height(W) : Math.max(300, Math.min(460, W * .56));
       const dpr = DPR(); c.width = W * dpr; c.height = H * dpr; c.style.height = H + 'px';
       const x = c.getContext('2d'); x.setTransform(dpr, 0, 0, dpr, 0, 0); x.clearRect(0, 0, W, H);
@@ -468,7 +470,9 @@
       // 短名有三個字（預測帳本的「五日線」「缺口上」）而且數字是五位數：手機寬度再加寬一點，數字的第一位才不會被短名蓋住
       const tagLong = tagWide && W < 520 && tagged.some(o => (o.short || '').length >= 3);
       const numbersOnly = tags && this.opts.numbersOnly;
-      const r = inline ? 2 : tags ? (numbersOnly ? (W < 520 ? 52 : 60) + (tagWide ? 10 : 0) : (W < 520 ? (tagWide ? 84 : 66) : (tagWide ? 100 : 78)) + (tagLong ? 12 : 0)) : stacked ? (compactStacked ? compactRail : 176) : 64, t = 10, b = 22, macdH = this.showMacd ? Math.round(H * .24) : 0, gapH = this.showMacd ? 10 : 0;
+      const strip = pen && this.opts.volumeStrip;
+      const rail = pen ? Math.max(52, 10 + fmtTag(this.candles[n-1].close).length * 7.5) : 2;
+      const r = inline ? rail : tags ? (numbersOnly ? (W < 520 ? 52 : 60) + (tagWide ? 10 : 0) : (W < 520 ? (tagWide ? 84 : 66) : (tagWide ? 100 : 78)) + (tagLong ? 12 : 0)) : stacked ? (compactStacked ? compactRail : 176) : 64, t = strip ? 4 : 10, b = strip ? 76 : 22, macdH = this.showMacd ? Math.round(H * .24) : 0, gapH = this.showMacd ? 10 : 0;
       const pw = W - l - r, ph = H - t - b - macdH - gapH;
       const start = this.view.end - this.view.count, end = this.view.end, step = pw / this.view.count;
       this.geo = { l, pw, step, start, inline };
@@ -487,23 +491,25 @@
       let lo = Math.min(...prices.map(c => this.line ? c.close : c.low)), hi = Math.max(...prices.map(c => this.line ? c.close : c.high));
       if (!this.opts.fitCandles) this.overlays.forEach(o => { if (o.inView !== false) { lo = Math.min(lo, o.value); hi = Math.max(hi, o.value); } });
       // 布林通道常比 K 棒寬，價格座標要把可見範圍內的上下軌算進去，通道才不會畫到圖外。
-      for (let i = start; i < end; i++) { const band = this.boll[i]; if (band) { lo = Math.min(lo, band.lower); hi = Math.max(hi, band.upper); } }
-      const pad = (hi - lo) * .07 || 10; lo -= pad; hi += pad;
+      const bands = this.opts.hideBands ? [] : this.boll;
+      for (let i = start; i < end; i++) { const band = bands[i]; if (band) { lo = Math.min(lo, band.lower); hi = Math.max(hi, band.upper); } }
+      const topPrice = hi, pad = (hi - lo) * .07 || 10;
+      lo -= pad; hi += strip ? pad * 2.5 : pad;
       Object.assign(this.geo, { t, ph, lo, hi });
       const y = v => t + (hi - v) / (hi - lo) * ph;
       const zone = this.opts.densityBand?.(this.candles, start, end);
       if (zone && zone.high >= lo && zone.low <= hi) {
         const top = y(Math.min(hi, zone.high)), bottom = y(Math.max(lo, zone.low));
         x.save();
-        x.fillStyle = 'rgba(217, 150, 36, .25)';
+        x.fillStyle = pen ? 'rgba(176,136,78,.09)' : 'rgba(217, 150, 36, .25)';
         x.fillRect(l, top, pw, Math.max(2, bottom - top));
         x.fillStyle = '#a46a10';
-        x.fillRect(l, top, 3, Math.max(2, bottom - top));
+        if (!pen) x.fillRect(l, top, 3, Math.max(2, bottom - top));
         x.restore();
       }
       // fitCandles：範圍外的判斷線（'up' 在上面、'down' 在下面）不畫線，價籤貼在上下緣
       const outside = v => (v > hi ? 'up' : v < lo ? 'down' : '');
-      const line = css('--line'), dim = css('--faint'), ink = css('--ink'), up = css('--up'), dn = css('--down');
+      const line = css('--line'), dim = css('--faint'), ink = css('--ink'), up = palette ? palette.up : css('--up'), dn = palette ? palette.down : css('--down');
       x.font = '11.5px "JetBrains Mono",Consolas,monospace'; x.textBaseline = 'middle';
       // 範例（unslop 11-09）：價位標籤釘在價格軸上；先算位置，刻度文字再避開。
       const tagH = 18, tagGap = 20, tagX = l + pw + 4, tagW = r - 6;
@@ -539,13 +545,22 @@
       const lastClose = this.view.end === n && this.priced(this.candles[n - 1]) ? this.candles[n - 1].close : null;
       const tagTop = lastClose === null ? null : y(lastClose) - 9, tagBottom = tagTop === null ? null : tagTop + 18;
       for (let v = Math.ceil(lo / tick) * tick; v <= hi; v += tick) {
-        x.strokeStyle = line; x.lineWidth = 1; x.beginPath(); x.moveTo(l, Math.round(y(v)) + .5); x.lineTo(l + pw, Math.round(y(v)) + .5); x.stroke();
+        if (strip && v > topPrice) continue;
+        if (pen) { x.save(); x.globalAlpha = .33; x.setLineDash([2,4]); }
+        x.strokeStyle = pen ? palette.grid : line; x.lineWidth = pen ? .7 : 1;
+        x.beginPath(); x.moveTo(l, Math.round(y(v)) + .5); x.lineTo(l + pw, Math.round(y(v)) + .5); x.stroke();
+        if (pen) x.restore();
         const boxTop = y(v) - 7;
         if (tagTop !== null && boxTop < tagBottom + 1 && tagTop - 1 < boxTop + 14) continue;
         if (boxTop < 0 || boxTop + 14 > H) continue; // 最上／最下貼邊會被裁切的刻度不寫
         // 手機個股圖把有限的右側空間留給有語意的關鍵價位；格線仍保留刻度感。
         if (compactStacked) continue;
         if (tags && tagSlots.some(g => Math.abs(g.slot - y(v)) < tagH)) continue;
+        if (pen && inline) {
+          if (lastClose !== null && Math.abs(y(v)-y(lastClose)) < 16) continue;
+          x.save(); x.font = '500 11px system-ui'; x.fillStyle = palette.muted; x.textAlign = 'right';
+          x.fillText(fmtTag(v), W-4, y(v), r-6); x.restore(); continue;
+        }
         if (inline) { inlineTicks.push(v); axisBoxes.push({ y: boxTop, h: 14, v }); continue; }   // 均線、K 棒畫完才寫，不被線壓過
         x.fillStyle = dim; x.fillText(fmt(v, 0), l + pw + 8, y(v));
         axisBoxes.push({ y: boxTop, h: 14, v });
@@ -554,7 +569,17 @@
       x.textBaseline = 'alphabetic'; let lastKey = '';
       const bySecond = this.unit.endsWith('秒');
       const every = Math.max(1, Math.ceil((bySecond ? 84 : 70) / step));
-      vis.forEach((c, i) => {
+      if (pen && !bySecond && !this.unit.endsWith('分')) {
+        const count = Math.min(vis.length, Math.max(2, Math.floor(pw / 68)));
+        x.save(); x.fillStyle = palette.muted; x.font = '500 10.5px system-ui';
+        for (let k = 0; k < count; k++) {
+          const j = Math.round((vis.length - 1) * k / Math.max(1,count - 1)), date = vis[j].t;
+          x.textAlign = !k ? 'left' : k === count-1 ? 'right' : 'center';
+          const tx = !k ? l : k === count-1 ? l+pw : l+step*(j+.5);
+          x.fillText((this.unit === '月' || vis[0].t.slice(0,4) !== vis.at(-1).t.slice(0,4) ? date.slice(2,7) : date.slice(5,10)).replace('-', '/'), tx, H-10);
+        }
+        x.restore();
+      } else vis.forEach((c, i) => {
         const intraday = bySecond || this.unit !== '60分' && this.unit.endsWith('分');
         if (intraday) { if (i % every === 0) { x.fillStyle = dim; x.fillText(c.t.slice(11, bySecond ? 19 : 16), l + step * i, H - macdH - gapH - 6); } return; }
         const key = this.unit === '月' ? c.t.slice(0, 4) : this.unit === '週' ? c.t.slice(0, 7) : this.unit === '60分' ? c.t.slice(0, 10) : c.t.slice(0, 7);
@@ -670,21 +695,21 @@
       // 布林通道 20：畫在 K 棒後面，淡色帶加上下軌細線。連續有值的每一段各自成帶，缺值處斷開。
       const bandColor = css('--dim');
       for (let i = start; i < end;) {
-        if (!this.boll[i]) { i++; continue; }
+        if (!bands[i]) { i++; continue; }
         let stop = i;
-        while (stop < end && this.boll[stop]) stop++;
+        while (stop < end && bands[stop]) stop++;
         const px = index => l + step * (index - start + .5);
         if (stop - i > 1) {
           x.fillStyle = bandColor; x.globalAlpha = .08; x.beginPath();
-          x.moveTo(px(i), y(this.boll[i].upper));
-          for (let j = i + 1; j < stop; j++) x.lineTo(px(j), y(this.boll[j].upper));
-          for (let j = stop - 1; j >= i; j--) x.lineTo(px(j), y(this.boll[j].lower));
+          x.moveTo(px(i), y(bands[i].upper));
+          for (let j = i + 1; j < stop; j++) x.lineTo(px(j), y(bands[j].upper));
+          for (let j = stop - 1; j >= i; j--) x.lineTo(px(j), y(bands[j].lower));
           x.fill(); x.globalAlpha = 1;
         }
         for (const edge of ['upper', 'lower']) {
           x.strokeStyle = bandColor; x.globalAlpha = .55; x.lineWidth = 1; x.beginPath();
-          x.moveTo(px(i), y(this.boll[i][edge]));
-          for (let j = i + 1; j < stop; j++) x.lineTo(px(j), y(this.boll[j][edge]));
+          x.moveTo(px(i), y(bands[i][edge]));
+          for (let j = i + 1; j < stop; j++) x.lineTo(px(j), y(bands[j][edge]));
           x.stroke(); x.globalAlpha = 1;
         }
         i = stop;
@@ -709,7 +734,7 @@
       // 顏色由主題的 --candle-shadow 給（沒有就不畫）；深色的底上影子看不出來，主題另給 --candle-rim 時，
       // 本體上緣外面多一條 1px 的亮邊（和板的上緣亮邊同一個道理）。拖曳、縮放進行中不畫（this.busy），放開之後補畫。
       // 盤中最後一根是半透明加外框的，底下的影子會透出來，那一根不畫。
-      if (!this.busy && bw >= 2) {
+      if (!pen && !this.busy && bw >= 2) {
         const passes = [
           { fill: css('--candle-shadow'), dx: RELIEF.x, dy: RELIEF.y, height: body => body.h },
           { fill: css('--candle-rim'), dx: 0, dy: -1, height: () => 1 },
@@ -723,6 +748,19 @@
       for (const body of bodies) {
         if (!body) continue;
         const { c, cx, top, h } = body, col = body.rise ? up : dn;
+        if (pen && !body.live) {
+          const { width, hollow, stroke } = pen.candle(step,c.open,c.close,body.locked,h);
+          const left = cx - width/2;
+          x.strokeStyle = col; x.fillStyle = col; x.lineWidth = 1.1;
+          x.beginPath(); x.moveTo(cx,y(c.high)); x.lineTo(cx,y(c.low)); x.stroke();
+          x.beginPath();
+          x.roundRect(left+stroke/2, top+stroke/2, width-stroke, h-stroke, hollow ? .8 : .6);
+          if (hollow) {
+            x.fillStyle = palette.paper || css('--tone-base') || css('--bg'); x.fill();
+            x.lineWidth = stroke; x.stroke();
+          } else x.fill();
+          continue;
+        }
         x.strokeStyle = col; x.fillStyle = col; x.lineWidth = 1;
         x.beginPath(); x.moveTo(cx, y(c.high)); x.lineTo(cx, y(c.low)); x.stroke();
         if (body.live && body.locked) {
@@ -750,7 +788,13 @@
       // 上下範圍只看 K 棒（fitCandles）時，天數長的均線（例如 MA240）可能在範圍外：裁在 K 線區裡，不畫到日期上
       x.save(); x.beginPath(); x.rect(l, t, pw, ph); x.clip();
       this.maPeriods.forEach((p, index) => {
-        x.strokeStyle = maColors[index]; x.lineWidth = index < 2 ? 1.8 : 1.2; x.beginPath(); let on = false;
+        x.strokeStyle = maColors[index]; x.lineWidth = index < 2 ? 1.8 : 1.2;
+        if (pen) {
+          x.lineWidth = p === 5 ? 1.6 : p === 20 ? 1.35 : 1.1;
+          x.globalAlpha = p === 5 ? .9 : p === 20 ? .85 : .67;
+          x.setLineDash(p === 60 ? [4,4] : []); x.lineJoin = 'round';
+        }
+        x.beginPath(); let on = false;
         for (let i = start; i < end; i++) { const v = this.ma[p][i]; if (v == null) { on = false; continue; } const px = l + step * (i - start + .5); on ? x.lineTo(px, y(v)) : x.moveTo(px, y(v)); on = true; }
         x.stroke();
       });
@@ -792,9 +836,16 @@
         x.textAlign = 'left'; x.font = '11.5px "JetBrains Mono",Consolas,monospace';
       } else if (inline) {
         inlineTicks.forEach(v => inlineText(fmtTag(v), l + 4, y(v) - 7, 'left'));
+        if (pen && lastClose !== null) {
+          const cy = Math.max(10,Math.min(H-10,y(lastClose)));
+          x.save(); x.fillStyle = palette.badge; x.beginPath();
+          x.roundRect(W-r+5,cy-10,r-6,20,5); x.fill();
+          x.textAlign = 'center'; x.textBaseline = 'middle'; x.font = '650 12px system-ui';
+          x.fillStyle = palette.badgeText; x.fillText(fmtTag(lastClose), W-r/2+2,cy,r-10); x.restore();
+        }
         if (end === n && this.priced(last)) {
           const real = Math.round(y(last.close)) + .5;
-          x.strokeStyle = ink; x.lineWidth = 1; x.setLineDash([2, 3]); x.beginPath(); x.moveTo(l, real); x.lineTo(l + pw, real); x.stroke(); x.setLineDash([]);
+          x.strokeStyle = pen ? palette.grid : ink; x.lineWidth = 1; x.setLineDash(pen ? [3,4] : [2,3]); x.beginPath(); x.moveTo(l, real); x.lineTo(l + pw, real); x.stroke(); x.setLineDash([]);
         }
         // 畫面上最高、最低的那一根：旁邊一小段線接價格，往圖中間的方向寫（不會跑出圖外）。線模式（基金淨值）只看收盤。
         const hiKey = this.line ? 'close' : 'high', loKey = this.line ? 'close' : 'low';
@@ -854,7 +905,7 @@
         drawTags(x, pickX, pickW, tagH, placeTags(prices, t + tagH / 2, t + ph - tagH / 2, tagGap));
         x.font = TAG_VALUE_FONT;
         const dateWidth = x.measureText(c.label).width + 12;
-        drawTags(x, Math.max(l, Math.min(l + pw - dateWidth, cx - dateWidth / 2)), dateWidth, tagH, [{ name: '', text: c.label, slot: t + ph + b / 2 + 1, bg: ink, fg: paper }]);
+        drawTags(x, Math.max(l, Math.min(l + pw - dateWidth, cx - dateWidth / 2)), dateWidth, tagH, [{ name: '', text: c.label, slot: strip ? H-12 : t + ph + b / 2 + 1, bg: ink, fg: paper }]);
         // 驗收用：這一天實際標出來的日期與四個價位。
         this.debugBoxes.picked = { date: c.label, tags: prices.map(({ name, text: value }) => ({ name, text: value })) };
         if (crossY !== null) {

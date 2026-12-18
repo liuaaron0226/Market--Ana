@@ -141,13 +141,20 @@ def run(engine, width, part):
             OUT.mkdir(exist_ok=True)
             p.screenshot(path=OUT/f'{engine.name}-{width}-{label}.png')
         if part=='etf':
-            p.goto(BASE+'#ideas');l('#navRanks .fundBoard .row').first.tap();l('#holdingFund').wait_for()
+            p.goto(BASE+'#ideas');l('#navRanks .fundPage:not([inert]) .row').first.tap();l('#holdingFund').wait_for()
             assert l('#holdingFund').input_value()=='00404A' and '/api/research-desk/replay' not in reads
-            assert l('.holdingRows .row:visible').count()==5 and '+600' in l('.holdingRows').inner_text()
-            assert '調整估計' not in l('.holdingRows').inner_text()
-            l('.holdingRows').press('ArrowRight');assert l('.holdingRows .row:visible').count()==4
+            assert l('.holdingRows .fundPage:not([inert]) a.row').count()==5 and '+600' in l('.holdingRows').inner_text()
+            first=l('.holdingRows .fundPage:not([inert]) a.row').first
+            assert '調整估計' not in l('.holdingRows').inner_text() and '+50.00%' in first.inner_text()
+            assert first.locator('.weightMeter').count() and 'code=1101' in first.get_attribute('href')
+            l('.holdingRows').press('ArrowRight');assert l('.holdingRows .fundPage:not([inert]) a.row').count()==4
+            back=l('.holdingRows .fundPage:not([inert]) a.row').first
+            target=back.get_attribute('href');back.tap();p.wait_for_url('**/stock.html?*');p.go_back()
+            l('#holdingFund').wait_for();assert l('#holdingFund').input_value()=='00404A'
+            assert l('.holdingRows').get_attribute('data-page')=='1' and back.get_attribute('href')==target
             for kind,label in [('exit','1300'),('new','1200')]:
                 l('[data-move='+kind+']').tap();assert label in l('.holdingRows').inner_text()
+            assert 'Infinity' not in l('.holdingRows').inner_text() and 'NaN' not in l('.holdingRows').inner_text()
             shot('fund-changes')
             l('#holdingFund').select_option('00985A');assert '尚未更新' in l('#chipBody').inner_text() and '股數沒有變化' in l('#chipBody').inner_text()
             top=l('#chipDetail').bounding_box()['y'];l('[data-move=new]').tap();p.wait_for_timeout(280)
@@ -170,16 +177,18 @@ def run(engine, width, part):
         if part in ('ideas','all'):
             p.goto(BASE+'#ideas');l('[data-kind=day]').tap()
             assert '收盤' in l('#ideaDay').locator('..').inner_text() and '下一交易日' in l('.pickTerm').inner_text(), '當沖時點不清楚'
-            l('[data-study=changes]').tap();l('#chipBody').get_by_text('新進前十',exact=False).first.wait_for()
+            assert not l('#ideas [data-study=changes],#ideas [data-study=funds]').count()
+            l('#navRanks .fundPage:not([inert]) .row').first.tap();l('.holdingFoot').get_by_text('月報前十').tap()
+            l('#chipBody').get_by_text('新進前十',exact=False).first.wait_for()
             assert '2026-11-30' in l('#chipBody').inner_text() and '2026-10-31' in l('#chipBody').inner_text()
             shot('changes')
             l('#chipBody select').select_option('00985A')
             assert '2026-12-10 至 2026-12-11' in l('#chipBody').inner_text()
-            daily=l('#chipBody .flowPages').first
-            assert daily.locator('.row:visible').count()==5
-            assert l('#chipBody .rankPosition').first.locator('button').count()==10
+            daily=l('#chipBody .archiveRows').first
+            assert daily.locator('.fundPage:not([inert]) a.row').count()==5
+            assert daily.locator('.fundPage').count()==10
             for _ in range(9):daily.press('ArrowRight')
-            assert daily.locator('.row').last.is_visible() and not daily.locator('.row').first.is_visible()
+            assert daily.get_attribute('data-page')=='9' and daily.locator('.fundPage').first.get_attribute('inert') is not None
             l('#chipDetail form button').tap();l('#chipDetail').wait_for(state='hidden')
         if part in ('account','all'):
             p.goto(BASE+'#portfolio');l('#positions .row').first.wait_for()

@@ -10,8 +10,12 @@
   <script src="version.js" defer></script>
   <link rel="stylesheet" href="/time-share.css">
   <link rel="stylesheet" href="/v2/quotes.css">
+  <link rel="stylesheet" href="/v2/playbook.css">
   <script src="/v2/positions.js" defer></script>
   <script src="/v2/quotes.js" defer></script>
+  <script src="/v2/stock-playbook.js" defer></script>
+  <link rel="stylesheet" href="/v2/funds.css">
+  <script src="/v2/funds.js" defer></script>
   <script src="app.js" defer></script>
 </head>
 <body>
@@ -82,7 +86,7 @@
     <section id="ideas" hidden>
       <div class="sheet overview">
         <section><div class="line"><h2>五策略選股</h2><small>收盤篩選 <time id="ideaDay"></time></small></div><div id="picks"></div><button class="historyLink" data-study="stock" aria-haspopup="dialog">本月走勢 ›</button></section>
-        <section class="side"><div class="line"><h2>主動 ETF 前五</h2><button class="historyLink" data-study="funds" aria-haspopup="dialog">歷史研究 ›</button></div><div id="navRanks"></div><button class="historyLink" data-study="changes" aria-haspopup="dialog">持股變化 ›</button></section>
+        <section class="side fundSide"><h2>主動 ETF 前五</h2><div id="navRanks"></div></section>
       </div>
     </section>
     <section id="portfolio" hidden>

@@ -81,7 +81,7 @@
         const model=foreign?window.TimeShare.sessionModel(data):minutes(data,stock,subject.bars);
         if(!model||!isCurrent(model.day.date))throw new Error();
         if(item?.fx)Object.assign(model,window.MarketIndex.fxModel(item));
-        time.hidden=false;window.TimeShare.render(time,{...model,insetLabels:true});
+        time.hidden=false;window.TimeShare.render(time,{...model,insetLabels:true,deskInk:window.researchInk});
         const delayed=data.stale||data.warning||['delayed','unknown'].includes(data.market_phase);
         const session=item?.zone==='us'?'美東 ':foreign?'當地 ':'';
         const asOf=foreign&&Number.isFinite(data.as_of)?new Date((data.as_of+8*3600)*1000).toISOString().slice(5,16).replace('T',' '):'';
@@ -99,7 +99,7 @@
         if(!isCurrent(last?.date)||!rows.every((r,i)=>[r.open,r.high,r.low,r.close].every(n=>Number.isFinite(n)&&n>0)&&(!i||rows[i-1].date<r.date)))throw new Error();
         const candles=window.MarketIndex.candles(rows,span);
         panel.hidden=false;
-        chart ||= new window.KChart(panel,{height:()=>Math.min(340,Math.max(195,innerHeight*.39)),macd:false,inlineAxis:true,
+        chart ||= new window.KChart(panel,{deskInk:window.researchInk,height:()=>Math.min(340,Math.max(195,innerHeight*.39)),macd:false,inlineAxis:true,
           fitCandles:true,twoAxisPinch:true,maPeriods:window.researchChart?.ma||[5,20],legend:false});
         chart.setData(candles,{unit:{daily:'日',weekly:'週',monthly:'月'}[span],count:innerWidth<600?45:80});
         const session=item?.zone==='us'?'美東 ':foreign?'當地 ':'';

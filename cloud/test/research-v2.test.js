@@ -27,7 +27,7 @@ test('V1 remains available; V2 defaults off and cannot be widened to all', async
     for (const user of [OWNER, friend]) {
       assert.equal(await (await visit('/', user, mode)).text(), 'static');
       const allowed = user === OWNER && mode === 'owner';
-      for (const path of ['/v2/', '/v2/index.html', '/v2/app.js?v=1', '/v2/replay/', '/v2/replay/app.js', '/v2/style.css']) {
+      for (const path of ['/v2/', '/v2/index.html', '/v2/app.js?v=1', '/v2/funds.js', '/v2/funds.css', '/v2/replay/', '/v2/replay/app.js', '/v2/style.css']) {
         const result = await visit(path, user, mode);
         assert.equal(result.status, allowed ? 200 : 404, `${path} ${mode}`);
         if (allowed) assert.match(result.headers.get('cache-control'), /no-store/);
@@ -41,7 +41,7 @@ test('approved rollout rechecks the existing account on every V2 request and gra
   const mode='approved',prefs={cookie:'market-entry=v2'};
   assert.equal((await visit('/v2/',null,mode)).status,401);
   for(const who of [OWNER,friend]){
-    for(const path of ['/v2/','/v2/stock.html','/v2/positions.js','/v2/quotes.js','/v2/replay/app.js']){
+    for(const path of ['/v2/','/v2/stock.html','/v2/positions.js','/v2/quotes.js','/v2/funds.js','/v2/funds.css','/v2/replay/app.js']){
       const result=await visit(path,who,mode);
       assert.equal(result.status,200,path);
       assert.match(result.headers.get('cache-control'),/no-store/);
@@ -58,7 +58,7 @@ test('approved rollout rechecks the existing account on every V2 request and gra
     for(const state of ['pending','rejected','disabled']){
       await change(state);
       for(const path of ['/','/v2/'])assert.equal((await visit(path,friend,mode,prefs)).headers.get('location'),'/apply/');
-      for(const path of ['/v2/app.js','/api/research-desk/daily','/api/research-desk/replay'])assert.equal((await visit(path,friend,mode,prefs)).status,403);
+      for(const path of ['/v2/app.js','/v2/funds.js','/v2/funds.css','/api/research-desk/daily','/api/research-desk/replay'])assert.equal((await visit(path,friend,mode,prefs)).status,403);
     }
   }finally{await change('approved');}
 });
@@ -159,6 +159,12 @@ test('daily research checks roles and isolates mismatched prices, dates and futu
     const approved=await visit(path,friend,'approved');
     assert.match(approved.headers.get('cache-control'),/no-store/);
     assert.deepEqual(await approved.json(),research);
+    market.screener_v2={version:'screener-v2',day,strategies:{}};
+    const ownerOnly={MARKET_ANA_ACTION_PLAN_V2:'owner'};
+    assert.equal((await (await visit(path,friend,'approved',ownerOnly)).json()).market.screener_v2,undefined);
+    assert.equal((await (await visit(path,OWNER,'approved')).json()).market.screener_v2,undefined);
+    assert.deepEqual((await (await visit(path,OWNER,'approved',ownerOnly)).json()).market.screener_v2,market.screener_v2);
+    delete market.screener_v2;
     market.index_close=101;
     assert.equal((await (await visit(path,OWNER,'owner')).json()).market,null);
     nav.fetched_at='2026-11-09T16:00:00Z';
@@ -216,7 +222,7 @@ test('V2 stock page reuses the original research book, not the classic template'
 });
 
 test('the deploy allowlist contains only V2 code and no archived data', () => {
-  for (const file of ['v2/index.html','v2/style.css','v2/app.js']) assert.ok(WEB_FILES.includes(file),file);
+  for (const file of ['v2/index.html','v2/style.css','v2/app.js','v2/funds.js','v2/funds.css']) assert.ok(WEB_FILES.includes(file),file);
   for (const file of WEB_FILES.filter(x=>x.startsWith('v2/'))) {
     assert.match(file,/\.(html|js|css)$/);
     const source=readFileSync(new URL('../../web/'+file,import.meta.url),'utf8');

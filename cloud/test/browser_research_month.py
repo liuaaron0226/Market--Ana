@@ -29,7 +29,7 @@ def journey(engine,width,stale=False):
             if u.path=='/api/features':return route.fulfill(json={'features':{'research_desk_v2':True}})
             if respond_month(route,u.path):return
             if u.path=='/api/research-desk/replay':return route.fulfill(path=REPLAY)
-            if u.path=='/api/stocks/6223/analysis':return route.fulfill(json={'code':'6223','as_of':'2026-11-09','bars':[{'date':'2026-11-09','open':3700,'high':3800,'low':3640,'close':3705,'volume':1000}]})
+            if u.path=='/api/stocks/6223/analysis':return route.fulfill(json={'schema':'stock-analysis/v2','name':'跨月測試','code':'6223','as_of':'2026-11-09','bars':[{'date':'2026-11-09','open':3700,'high':3800,'low':3640,'close':3705,'volume':1000}]})
             path=(DIST/u.path[1:]).resolve()
             if path.is_dir():path/='index.html'
             if path.is_relative_to(DIST) and path.is_file():return route.fulfill(path=path)
@@ -67,7 +67,7 @@ def journey(engine,width,stale=False):
         loc('#chipDetail form button').click();loc('#chipDetail').wait_for(state='hidden')
         loc('a[href="#ideas"]').first.click();loc('#picks article').first.wait_for();assert loc('#ideaDay').inner_text()==DAY
         shot('ideas')
-        assert loc('#navRanks .fundBoard .row').count()==5
+        assert loc('#navRanks .fundPage:not([inert]) .row').count()==5
         loc('[data-study=stock]').click();loc('#chipBody .studyMonths').wait_for()
         assert DAY in loc('#chipBody').inner_text() and '2026-10' not in loc('#chipBody').inner_text()
         loc('#chipDetail form button').click();loc('#chipDetail').wait_for(state='hidden')

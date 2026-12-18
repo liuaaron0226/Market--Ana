@@ -200,10 +200,16 @@ export function researchDeskVisible(env, isOwner) {
   return mode === 'approved' || (isOwner === true && mode === 'owner');
 }
 
+// 研究台會員權限不代表已核准策略；僅限獨立開啟的站主驗證。
+export function actionPlanV2Visible(env, isOwner) {
+  return isOwner === true && env?.MARKET_ANA_ACTION_PLAN_V2 === 'owner' && researchDeskVisible(env, true);
+}
+
 export function policyForViewer(policy, isOwner, env = {}) {
   if (isOwner) return policy;
   const features = { ...policy.features };
   if (!researchDeskVisible(env, false)) delete features.research_desk_v2;
+  delete features.action_plan_v2;
   for (const name of HIDDEN_FROM_OTHERS) features[name] = false;
   features.stock_facts_v1 = stockFactsVisible(env, false);
   features.stock_signals_v1 = stockSignalsVisible(env, false);
@@ -264,6 +270,7 @@ export function releasePolicy(env = {}) {
       // AI 產業鏈資金版圖：這裡是站主看到的值；其他人看到的值由 policyForViewer 依狀態決定。
       chain_map_v1: chainMapMode(env) !== "off",
       ...(researchDeskVisible(env, true) ? { research_desk_v2: true } : {}),
+      ...(actionPlanV2Visible(env, true) ? { action_plan_v2: true } : {}),
       // 海外大盤的分時：這裡是站主看到的值；其他人看到的值由 policyForViewer 依狀態決定。
       index_intraday_v1: indexIntradayMode(env) !== "off",
     },
