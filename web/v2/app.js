@@ -8,7 +8,7 @@
     return response.json();
   };
   const sections={atlas:'AI 產業鏈',ideas:'探索機會',market:'市場環境',portfolio:'我的持股',settings:'設定'};
-  let enabled=false,notifyEnabled=false;
+  let enabled=false,notifyEnabled=false,levelEnabled=false;
   function savePreference() {
     try {
       window.researchVersion.select($('start').value);
@@ -27,6 +27,7 @@
       }
       enabled = true;
       notifyEnabled=features.watchlist_watch_v1===true;
+      levelEnabled=features.level_advice===true;
       try {
         $('start').value = window.researchVersion.enter();
       } catch (_) { $('preference').textContent = '無法記住版本，仍可手動切換。'; }
@@ -411,16 +412,18 @@
   }
   const {taipeiDay,isCurrent}=window.researchPeriod;
   const monthNow=()=>taipeiDay().slice(0,7);
-  let overviewRead,overviewUntil=0;
-  function resetOverview(){overviewRead=null;overviewUntil=0;}
+  const snapshots=new Map();
+  function resetOverview(){snapshots.clear();}
+  function snapshot(path){
+    const prior=snapshots.get(path);
+    if(prior&&performance.now()<prior.until)return prior.request;
+    const request=read(path);
+    snapshots.set(path,{request,until:performance.now()+30000});
+    request.catch(()=>{if(snapshots.get(path)?.request===request)snapshots.delete(path);});
+    return request;
+  }
   async function marketSource() {
-    if(!overviewRead||performance.now()>=overviewUntil){
-      overviewUntil=performance.now()+30000;
-      const request=read('/api/market/overview');
-      overviewRead=request;
-      request.catch(()=>{if(overviewRead===request)resetOverview();});
-    }
-    const published=await overviewRead;
+    const published=await snapshot('/api/market/overview');
     if(!isCurrent(published.analysis?.meta?.cutoff_date))throw new Error('outside-month');
     return published;
   }
@@ -591,6 +594,85 @@
     if(lines.length)card.append(insight(title,lines));else card.append(el('p',title));
     return card;
   }
+  const regions={tw:'台股',us:'美股',asia:'亞洲',mine:'自選'};
+  const categories={policy:'政策',earnings:'財報',deal:'合作訂單',flows:'法人',macro:'總經',other:'其他'};
+  const stockCategories={earnings:'財報營收',guidance:'法說',deal:'訂單合作',policy:'政策',rating:'法人評等',incident:'異常事件'};
+  function newsTime(value){
+    const ms=Date.parse(value);
+    if(!Number.isFinite(ms)||ms>Date.now())return '';
+    const local=new Date(ms+28800000).toISOString();
+    return isCurrent(local.slice(0,10))?local.slice(0,value.length===10?10:16).replace('T',' '):'';
+  }
+  function headline(item,stamp,mine){
+    const lines=[];
+    if(item.reason)lines.push(item.reason);
+    for(const effect of [item.effect,item.owner_effect])if(effect)lines.push(`影響：${effect}`);
+    for(const [label,values] of [['觀察',item.conditions],['因應',item.prepare]]){
+      if(Array.isArray(values))for(const value of values)if(typeof value==='string'&&value.trim())lines.push(`${label}：${value}`);
+    }
+    const card=newsEntry(item.title,[item.source,item.translated?'譯':''].filter(Boolean).join(' · '),stamp,lines);
+    const labels=el('div',null,'newsLabels');
+    const tone={up:'利多',down:'利空',flat:'中性'}[item.tone];
+    const kind=(mine?stockCategories:categories)[item.kind];
+    const impact={3:'大',2:'中',1:'小'}[item.impact];
+    if(tone){const tag=el('b',tone);tag.dataset.sign=item.tone==='up'?'+':item.tone==='down'?'-':'';labels.append(tag);}
+    if(kind)labels.append(el('span',kind));
+    if(impact)labels.append(el('span',`影響${impact}`));
+    if(item.market)labels.append(el('span',item.market));
+    if(mine&&item.code)labels.append(el('b',[item.code,item.name].filter(Boolean).join(' ')));
+    if(labels.childElementCount)card.prepend(labels);
+    if(typeof item.link==='string'&&/^https:\/\//i.test(item.link)){
+      const link=el('a','原文 ↗');link.href=item.link;link.target='_blank';link.rel='noopener noreferrer';
+      card.append(link);
+    }
+    return card;
+  }
+  function showNews(panel,result,data,group){
+    if(result.available===false){panel.textContent='此帳戶尚未開放市場消息。';return;}
+    const run=result.run;
+    const items=key=>key==='mine'?result.mine?.items||[]:result.groups?.[key]||[];
+    const initial=group||Object.keys(regions).find(key=>items(key).some(r=>newsTime(r.published_at)))||'tw';
+    const board=el('div',null,'newsBoard');panel.replaceChildren(board);
+    tabs(board,'region',regions,initial,(host,key)=>{
+      host.className='newsFeed';
+      if(run?.trade_date&&!isCurrent(run.trade_date)){host.textContent='本月尚無已發布的消息。';return;}
+      if(key!=='mine'&&run?.missed?.includes(key)){
+        const carried=newsTime(run.carried?.[key]);
+        host.append(el('small',carried?`本時段未更新，以下為 ${carried} 消息。`:'本時段未更新。'));
+      }
+      const seen=new Set();
+      for(const item of items(key)){
+        const stamp=newsTime(item.published_at),id=(item.code||'')+'|'+(item.link||item.title);
+        if(!stamp||!item.title||seen.has(id))continue;
+        seen.add(id);host.append(headline(item,stamp,key==='mine'));
+      }
+      if(!host.childElementCount)host.append(el('small',key==='mine'?'本月尚無相關自選消息。':'尚無已發布的市場消息。'));
+    });
+    if(run?.classified&&run.summary&&isCurrent(run.trade_date)){
+      const summary=insight(`${run.trade_date} 盤勢成因`,[run.summary,run.effect,run.owner_effect,...(run.conditions||[]),...(run.prepare||[])]);
+      panel.prepend(summary);
+    }
+    const days=(result.dates||[]).filter(isCurrent);
+    if(days.length>1){
+      const archive=el('details',null,'newsDates');archive.append(el('summary',`消息日期 · ${run?.trade_date||'最近'}`));
+      for(const day of days){
+        const b=el('button',day.slice(5));b.disabled=day===run?.trade_date;
+        b.onclick=async()=>{
+          const selected=board.querySelector('[aria-pressed=true]')?.dataset.region;
+          archive.inert=true;
+          try{
+            const prior=await read('/api/market-news?date='+day);
+            if(!archive.isConnected||model!==data||lens!=='news')return;
+            if(prior.run?.trade_date!==day)throw new Error();
+            showNews(panel,prior,data,selected);
+          }catch{if(archive.isConnected)archive.firstChild.textContent='讀取失敗，請重試';}
+          finally{archive.inert=false;}
+        };
+        archive.append(b);
+      }
+      panel.prepend(archive);
+    }
+  }
   function closeContext(data,panel,brief) {
     // 公開行情包隨收盤附帶的文字，獨立於另有開關的日報與快訊。
     panel.replaceChildren();
@@ -620,7 +702,10 @@
     lens=next; pressed('lens',lens);
     const data=model,panel=$('panel');
     panel.dataset.lensView=lens;
-    if (lens==='price') return pricePanel(data);
+    if (lens==='price') {
+      pricePanel(data);window.marketChart.show(data.analysis.daily);return;
+    }
+    window.marketChart.reset();
     if (lens==='flow') return flowPanel(data);
     const brief=lens==='brief';
     if (!data.features?.[brief?'market_brief_v1':'market_news_v1']) {
@@ -641,14 +726,7 @@
           panel.append(insight(`${title} · ${cat.data_date}`,[cat.say]));
         }
       } else {
-        const seen=new Set();
-        for (const key of ['tw','us','asia']) for (const item of result.groups?.[key]||[]) {
-          const id=item.link||item.title;
-          if (!item.title || seen.has(id) || !isCurrent(item.published_at?.slice(0,10))) continue;
-          seen.add(id);
-          panel.append(newsEntry(item.title,item.source,item.published_at));
-        }
-        if (!seen.size) panel.textContent='尚無已發布的市場消息。';
+        showNews(panel,result,data);
       }
     } catch (_) {
       delete data[next];
@@ -670,7 +748,6 @@
     $('close').textContent=num(last);$('delta').textContent=pct(delta);$('delta').dataset.sign=sign(delta);
     model.headline=!ma20?'均線資料未齊':last<ma5&&ma5<ma20?(delta>0?'反彈仍在雙線下，止跌待確認':'收在雙線下，短線偏弱'):last>ma5&&ma5>ma20?'站上雙線，觀察買盤能否延續':'均線交錯，留意區間突破';
     indexRange(payload.analysis.daily.find(r=>r.date===cutoff && r.close===last));
-    $('openMarkets').onclick=()=>window.openQuotes({daily:payload.analysis.daily});
     signalRows(model);$('market').hidden=false;status('');
     showLens(lens);
   }
@@ -955,9 +1032,10 @@
     $('ideas').hidden=false;stockHistory.hidden=true;selectedStock=null;selectedPeriod=null;
     status('');picks.textContent=ranks.textContent='讀取中…';
     try {
-      let [overview,data]=await Promise.all([marketSource(),read('/api/research-desk/daily')]);
+      const current=()=>Promise.all([marketSource(),snapshot('/api/research-desk/daily')]);
+      let [overview,data]=await current();
       if(ticket===generation&&overview.analysis.meta.cutoff_date!==data.day){
-        resetOverview();overview=await marketSource();
+        resetOverview();[overview,data]=await current();
       }
       if (ticket!==generation) return;
       const day=date(overview.analysis?.meta?.cutoff_date);
@@ -994,12 +1072,127 @@
     };
     return button;
   }
+  const advanced=$('advanced'),management=$('advancedBody');
+  let revision=0;
+  function clearManagement(){
+    ++revision;advanced.hidden=true;advanced.ontoggle=null;advanced.open=false;management.replaceChildren();
+  }
+  async function updateAccount(path,body,method='POST'){
+    const result=await fetch(path,{method,credentials:'same-origin',redirect:'error',cache:'no-store',
+      headers:{'content-type':'application/json'},body:JSON.stringify(body)});
+    if(!result.ok)throw new Error();
+    return result.status===204?null:result.json();
+  }
+  function cashForm(level,active,reload){
+    const {current,advice,adjustment}=level;
+    const form=el('form'),label=el('label','計入總資金的現金（元）'),input=el('input');
+    Object.assign(input,{name:'amount_twd',type:'number',inputMode:'numeric',min:'0',max:'1000000000000',step:'1',required:true,
+      autocomplete:'off',value:current.cash_twd??''});
+    const save=el('button','更新現金'),notice=el('small',current.cash_warning||'');
+    notice.setAttribute('role','status');label.append(input);form.append(label,save);
+    const card=el('div',null,'levelSummary');
+    const ratio=v=>Number.isFinite(v)?`${num(v)}%`:'—';
+    card.append(el('h3','股票水位'),el('strong',current.complete?ratio(current.level):'—'));
+    if(Number.isFinite(current.total_assets))card.append(el('small',`總資金 ${num(current.total_assets)} 元`));
+    if(!current.complete)card.append(el('p',current.warning||'現金或報價未齊，暫不計算。'));
+    if(current.missing_price_codes?.length)card.append(el('small',`缺報價：${current.missing_price_codes.join('、')}`));
+    if(advice&&isCurrent(advice.data_date)){
+      card.append(el('p',`${advice.data_date} 建議水位 ${ratio(advice.recommended_level)}`));
+      if(advice.warning)card.append(el('small',advice.warning));
+      if(current.complete&&adjustment&&Number.isFinite(adjustment.percentage_points)&&Number.isFinite(adjustment.amount_twd)){
+        const direction=adjustment.percentage_points>0?'增加':'減少';
+        card.append(el('p',adjustment.within_tolerance?'在容忍範圍內，無需調整。':`差 ${num(adjustment.percentage_points)} 個百分點 · ${direction}約 ${num(adjustment.amount_twd)} 元`));
+      }
+    }else card.append(el('small',level.warning||'本月尚無水位建議。'));
+    form.onsubmit=async e=>{
+      e.preventDefault();const amount=input.valueAsNumber;
+      if(form.inert||!active()||!Number.isSafeInteger(amount)||amount<0||amount>1e12)return;
+      form.inert=true;notice.textContent='更新中…';
+      try{
+        const receipt=await updateAccount('/api/holdings/cash',{amount_twd:amount});
+        if(!receipt?.version||receipt.amount_twd!==amount)throw new Error();
+        if(active())await reload();
+      }catch{if(active())notice.textContent='更新未確認，請重新讀取後核對。';}
+      finally{form.inert=false;}
+    };
+    management.append(card,form,notice);
+  }
+  function watchControls(items,watch,active,reload){
+    const names=[...new Set(items.map(r=>r.group).filter(Boolean))];
+    if(names.length){
+      const section=el('details'),note=el('small');section.append(el('summary','管理自選分組'));
+      for(const from of names){
+        const form=el('form'),label=el('label',`${from} · ${items.filter(r=>r.group===from).length} 檔`),input=el('input');
+        Object.assign(input,{value:from,required:true,maxLength:12,autocomplete:'off'});label.append(input);
+        form.append(label,el('button','改名'));section.append(form);
+        form.onsubmit=async e=>{
+          e.preventDefault();const to=input.value.trim();
+          if(!to||from===to||section.inert||!active())return;
+          if(names.includes(to)&&!confirm(`將「${from}」全部併入「${to}」？`))return;
+          section.inert=true;
+          try{await updateAccount('/api/watchlist/groups',{from,to});if(active())render();}
+          catch{if(active())note.textContent='分組變更未確認，請重新整理。';}
+          finally{section.inert=false;}
+        };
+      }
+      section.append(note);management.append(section);
+    }
+    if(!watch?.available)return;
+    const current=new Set(watch.items.map(r=>r.code));
+    const list=el('div',null,'watchControls'),notice=el('small');notice.setAttribute('role','status');
+    list.append(el('h3',`關注 ${current.size}／${watch.limit}`),notice);
+    for(const item of items){
+      const label=el('label',`${item.name} · ${item.code}`),input=el('input');input.type='checkbox';
+      input.checked=current.has(item.code);
+      input.disabled=!input.checked&&(watch.unwatchable?.includes(item.code)||current.size>=watch.limit);
+      input.onchange=async()=>{
+        if(list.inert||!active())return;
+        const wanted=input.checked;list.inert=true;
+        try{
+          const result=await updateAccount('/api/watch/'+encodeURIComponent(item.code),{},wanted?'POST':'DELETE');
+          if(wanted&&!result?.watching)throw new Error();
+          if(active())await reload();
+        }catch{
+          input.checked=!wanted;
+          if(active())notice.textContent='關注變更未確認，請重新讀取。';
+        }finally{list.inert=false;}
+      };
+      label.append(input);list.append(label);
+    }
+    management.append(list);
+  }
+  function manage(ticket,held,items){
+    advanced.hidden=false;
+    advanced.ontoggle=async function load(){
+      const id=++revision,active=()=>ticket===generation&&id===revision&&advanced.open;
+      management.replaceChildren();if(!active())return;
+      management.textContent='讀取管理設定…';
+      const [level,watchlist,watch]=await Promise.allSettled([
+        held&&levelEnabled?read('/api/holdings/level'):null,
+        held?read('/api/watchlist'):{items},notifyEnabled?read('/api/watch'):null
+      ]);
+      if(!active())return;
+      management.replaceChildren();
+      if(level.value?.current)cashForm(level.value,active,load);
+      if(held&&items.length){
+        const costs=el('details');costs.append(el('summary','持股成本明細'));
+        for(const item of items){
+          const line=el('div',null,'line');line.append(el('span',item.name),el('b',num(item.cost_basis??item.total_cost_twd)));costs.append(line);
+        }
+        management.append(costs);
+      }
+      if(watchlist.value?.items?.length)watchControls(watchlist.value.items,watch.value,active,load);
+      if([level,watchlist,watch].some(r=>r.status==='rejected'))management.append(el('p','部分設定讀取失敗，請收合後重試。'));
+      if(!management.childElementCount)management.append(el('p','加入自選並設定分組後，即可在此管理。'));
+    };
+  }
   async function positions(ticket) {
     const held=list==='holdings';pressed('list',list);
     const box=$('positions');box.replaceChildren();$('portfolio').hidden=false;
     const {items}=await read(held?'/api/holdings':'/api/watchlist');
     if (ticket!==generation) return;
     if (!Array.isArray(items)) throw new Error();
+    manage(ticket,held,items);
     function edit(item){
       window.editPosition(list,items,item,()=>{if(ticket===generation)render();});
     }
@@ -1026,10 +1219,9 @@
       button.onclick=()=>edit(item);box.append(entry);
       const link=el('a',null,'row'),name=el('span',`${item.name}　${item.code}`);
       if (/^[0-9A-Z]{4,12}$/.test(item.code)) link.href=stockUrl(item.code,'portfolio');
-      else link.href='/portfolio.html';
       const detail=el('span');
       if (held) {
-        name.append(el('small',`${num(item.shares,item.kind==='fund'?4:0)} ${item.kind==='fund'?'單位':'股'} · 成本 ${num(item.average_cost)}`));
+        name.append(el('small',item.kind==='fund'?`${num(item.shares,4)} 單位 · 台幣總成本 ${num(item.total_cost_twd)}`:`${num(item.shares,0)} 股 · 均價 ${num(item.average_cost)}`));
         const current=isCurrent(item.price_as_of?.slice(0,10));
         detail.textContent=current?pct(item.return_pct):'—';detail.dataset.sign=current?sign(item.return_pct):'';
         const stamp=item.price_stale?'舊報價':item.price_session==='close_pending'?'待收盤確認':'';
@@ -1042,7 +1234,7 @@
         name.append(el('small',[item.group||item.market,term].filter(Boolean).join(' · ')));
         link.className='';link.append(name);
         const row=el('div',null,'row');
-        row.append(link,link.hasAttribute('href')&&link.getAttribute('href')!=='/portfolio.html'?quoteButton(item.code):el('small','缺報價'));
+        row.append(link,link.href?quoteButton(item.code):el('small','缺報價'));
         entry.append(row,button);
       }
     }
@@ -1070,7 +1262,7 @@
     const loaded=new Promise((resolve,reject)=>{link.onload=resolve;link.onerror=reject;});
     root.replaceChildren(link,...page.body.children);
     await Promise.all([loaded,import(script)]);
-    return window.mountResearchAtlas(host);
+    return window.mountResearchAtlas(host,snapshot);
   }
   async function atlas(ticket){
     const host=$('atlas');
@@ -1136,6 +1328,7 @@
     if (!enabled) return;
     const section = previewSection || currentSection();
     if(sheet.open)sheet.close();
+    window.marketChart.reset();clearManagement();
     const ticket=++generation;
     model=null;
     if(section!=='atlas'&&!$('atlas').hidden)atlasView?.leave();
@@ -1165,7 +1358,7 @@
     }
   }
   window.addEventListener('pagehide',()=>{
-    generation++;model=null;$('newPosition').disabled=true;$('newPosition').onclick=null;
+    clearManagement();generation++;model=null;$('newPosition').disabled=true;$('newPosition').onclick=null;
     $('positions').replaceChildren();$('panel').replaceChildren();
   });
   window.addEventListener('pageshow',e=>{if(e.persisted)location.reload();});

@@ -1,29 +1,33 @@
 (() => {
   'use strict';
   const {isCurrent}=window.researchPeriod;
-  const dialog=document.createElement('dialog');
+  const picker=document.getElementById('marketPicker');
+  const dialog=picker?document.getElementById('quotes'):document.createElement('dialog');
+  const active=()=>picker?!dialog.hidden:dialog.open;
   dialog.id='quotes';dialog.setAttribute('aria-label','行情圖表');
-  dialog.innerHTML=`<div class="quoteHeading"><strong></strong><select id="marketSymbol" aria-label="市場"></select>
+  dialog.innerHTML=`<div class="quoteHeading"><strong></strong>
     <button type="button" data-dismiss aria-label="關閉行情圖表">×</button></div>
-    <div class="switch"><button data-span="ts">分時</button><button data-span="daily">日 K</button><button data-span="weekly">週 K</button><button data-span="monthly">月 K</button></div>
+    <div class="switch" aria-label="圖表週期"><button data-span="trend">趨勢</button><button data-span="ts">分時</button><button data-span="daily">日 K</button><button data-span="weekly">週 K</button><button data-span="monthly">月 K</button></div>
     <p role="status" id="quoteNotice"></p>
     <div class="ts-panel" hidden><div class="ts-head"><p class="ts-quote" data-ts-quote></p><p class="ts-ohlc" data-ts-ohlc></p></div><div class="ts-chart" data-ts-chart></div></div>
     <div id="indexCandles" hidden></div><button data-reload>重新整理</button>`;
-  document.body.append(dialog);
+  if(!picker)document.body.append(dialog);
   const $=s=>dialog.querySelector(s);
-  const symbol=$('#marketSymbol'),notice=$('#quoteNotice'),rail=$('.switch'),time=$('.ts-panel'),panel=$('#indexCandles');
-  let subject,span,chart,request,timer,version=0;
+  const notice=$('#quoteNotice'),rail=$('.switch'),time=$('.ts-panel'),panel=$('#indexCandles');
+  let subject,span,chart,request,timer,version=0,market='twii';
   const daily=new Map();
   function stop(){
     ++version;clearTimeout(timer);request?.abort();
   }
   function leave(){stop();daily.clear();subject=null;}
-  $('[data-dismiss]').onclick=()=>dialog.close();
-  dialog.onclose=leave;
-  window.addEventListener('pagehide',()=>{dialog.close();leave();});
-  window.addEventListener('hashchange',()=>dialog.close());
+  if(!picker){
+    $('[data-dismiss]').onclick=()=>dialog.close();
+    dialog.onclose=leave;
+    window.addEventListener('hashchange',()=>dialog.close());
+  }
+  window.addEventListener('pagehide',()=>{if(!picker)dialog.close();leave();});
   document.addEventListener('visibilitychange',()=>{
-    if(!dialog.open)return;
+    if(!active())return;
     if(document.hidden)stop();else load();
   });
   async function get(url,signal){
@@ -49,19 +53,30 @@
   }
   async function load(poll=false){
     stop();
-    if(!subject||!dialog.open||document.hidden)return;
-    const id=version,key=symbol.value,stock=subject.code,foreign=!stock&&key!=='twii';
-    const item=window.MarketIndex?.LIST.find(row=>row.key===key);
+    if(!subject||!active()||document.hidden)return;
+    const id=version,key=market,stock=subject.code,foreign=!stock&&key!=='twii';
     const timed=span==='ts';
-    rail.hidden=!!stock||!!item?.intradayOnly;
+    const trend=span==='trend';
+    if(picker){
+      document.getElementById('panel').hidden=!trend;
+      picker.closest('.marketHero').classList.toggle('showSession',!trend);
+      $('[data-span=trend]').hidden=foreign;
+    }
+    rail.hidden=!!stock||key==='nq_fut';
     for(const b of rail.children)b.setAttribute('aria-pressed',String(b.dataset.span===span));
-    if(!poll){panel.hidden=time.hidden=true;notice.textContent='讀取中…';}
+    $('[data-reload]').hidden=true;
+    if(!poll){panel.hidden=time.hidden=true;notice.textContent=trend?'':'讀取中…';}
+    if(trend)return;
     request=new AbortController();const {signal}=request;
     try{
+      await Promise.all([timed?import('/time-share.js'):null,stock?import('/intraday.js'):import('/market-index.js'),
+        !timed&&!window.KChart?import('/kchart.js'):null]);
+      if(id!==version||!active())return;
+      const item=window.MarketIndex?.LIST.find(row=>row.key===key);
       if(timed){
         const path=stock?`/api/stocks/${encodeURIComponent(stock)}/timeshare`:foreign?`/api/indices/${key}/intraday`:'/api/live';
         const data=await get(path,signal);
-        if(id!==version||!dialog.open)return;
+        if(id!==version||!active())return;
         if(foreign&&data.key!==key)throw new Error();
         const model=foreign?window.TimeShare.sessionModel(data):minutes(data,stock,subject.bars);
         if(!model||!isCurrent(model.day.date))throw new Error();
@@ -76,7 +91,7 @@
         let data=daily.get(key);
         if(!data){
           data=foreign?await get(`/api/indices/${key}`,signal):{key,candles:subject.daily};
-          if(id!==version||!dialog.open)return;
+          if(id!==version||!active())return;
           if(data.key!==key||data.available===false||!Array.isArray(data.candles))throw new Error();
           daily.set(key,data);
         }
@@ -94,26 +109,53 @@
     }catch{
       if(id!==version)return;
       time.hidden=panel.hidden=true;
+      $('[data-reload]').hidden=false;
       notice.textContent=`無法取得本月${timed?'分時':'K 線'}資料。`;
     }
   }
   rail.onclick=e=>{if(e.target.dataset.span){span=e.target.dataset.span;load();}};
-  symbol.onchange=()=>{span='ts';load();};
   $('[data-reload]').onclick=()=>{daily.clear();load();};
-  window.openQuotes=async options=>{
-    if(dialog.open)return;
-    stop();const id=version;
-    subject=options;span='ts';
-    $('strong').textContent=options.name||'';
-    symbol.hidden=!!options.code;
-    time.hidden=panel.hidden=rail.hidden=true;
-    notice.textContent='讀取中…';dialog.showModal();
-    try{
-      await Promise.all([import('/time-share.js'),options.code?import('/intraday.js'):import('/market-index.js'),
-        !options.code&&!window.KChart?import('/kchart.js'):null]);
-      if(!dialog.open||version!==id)return;
-      if(!options.code)symbol.replaceChildren(...window.MarketIndex.LIST.map(i=>new Option(i.name,i.key)));
-      load();
-    }catch{if(id===version)notice.textContent='無法載入圖表，請關閉後重試。';}
-  };
+  if(picker){
+    const title=picker.querySelector('h2'),choices=document.getElementById('marketSymbol');
+    $('.quoteHeading').remove();
+    picker.after(notice);
+    dialog.append(rail);
+    const reset=()=>{
+      leave();dialog.hidden=true;picker.open=false;market='twii';span='trend';notice.textContent='';
+      title.textContent='加權指數';picker.closest('.marketHero').classList.remove('showSession');
+      document.getElementById('panel').hidden=false;
+    };
+    window.marketChart={reset,show(daily){
+      reset();dialog.hidden=false;subject={daily};load();
+    }};
+    document.addEventListener('click',e=>{if(!picker.contains(e.target))picker.open=false;});
+    picker.onkeydown=e=>{if(e.key==='Escape'){picker.open=false;picker.querySelector('summary').focus();}};
+    picker.ontoggle=async()=>{
+      if(!picker.open)return;
+      choices.textContent='載入市場…';
+      try{
+        await import('/market-index.js');
+        choices.replaceChildren();
+        for(const item of window.MarketIndex.LIST){
+          const b=document.createElement('button');b.type='button';b.dataset.market=item.key;
+          b.textContent=item.key==='twii'?'加權指數':item.name;
+          b.setAttribute('aria-pressed',String(market===item.key));
+          b.onclick=()=>{
+            picker.open=false;picker.querySelector('summary').focus();
+            if(!active())document.querySelector('[data-lens=price]').click();
+            market=item.key;title.textContent=b.textContent;
+            span=item.intradayOnly?'ts':market==='twii'?'trend':span==='trend'?'ts':span;
+            load();
+          };
+          choices.append(b);
+        }
+      }catch{choices.textContent='無法載入，請重新開啟。';}
+    };
+  }else{
+    window.openQuotes=options=>{
+      if(dialog.open)return;
+      subject=options;span='ts';$('strong').textContent=options.name||'';
+      time.hidden=panel.hidden=rail.hidden=true;dialog.showModal();load();
+    };
+  }
 })();

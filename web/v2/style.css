@@ -235,6 +235,31 @@ footer{justify-content:center;margin-block:24px}.portfolio{max-width:780px;margi
 #positionForm{margin-top:16px}
 #positionForm [type=submit]{background:var(--active);color:var(--key-ink);margin-left:auto;min-width:100px}
 #positionError:not(:empty){color:var(--copper);margin:16px 0 0}
+#advanced{margin:18px 0 4px;min-width:0}
+#advanced summary,.newsDates summary{list-style:none;cursor:pointer;display:flex;gap:12px;align-items:center;justify-content:space-between;padding:11px 16px}
+#advanced summary::-webkit-details-marker,.newsDates summary::-webkit-details-marker{display:none}
+#advanced summary::after,.newsDates summary::after{content:'';width:7px;height:7px;border-right:2px solid var(--dim);border-bottom:2px solid var(--dim);transform:rotate(45deg);flex:none}
+#advanced[open]>summary::after,#advanced details[open]>summary::after,.newsDates[open] summary::after{transform:rotate(225deg)}
+#advancedBody,.levelSummary{display:grid;gap:14px;margin-top:14px;min-width:0;grid-template-columns:minmax(0,1fr)}
+#advancedBody form{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;margin:12px 0 0}
+#advancedBody form label{display:grid;gap:8px;min-width:0;flex:1 1 128px;font-size:14px}
+#advancedBody form input{width:100%;min-width:0;padding:10px 13px;font:inherit;font-size:16px;min-height:44px;color:var(--ink);background:var(--well);border:0;box-shadow:var(--hollow);border-radius:16px}
+#advancedBody .line,.watchControls label{display:flex;align-items:center;justify-content:space-between;min-height:48px;gap:10px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.watchControls input{appearance:none;width:46px;height:28px;border-radius:18px;flex:none;background:var(--well);box-shadow:var(--hollow);padding:4px;cursor:pointer}
+.watchControls input::before{content:'';display:block;width:20px;height:20px;border-radius:50%;background:var(--paper);box-shadow:var(--key)}
+.watchControls input:checked::before{transform:translateX(18px);background:var(--active);box-shadow:var(--active-shadow)}
+.watchControls input:disabled{opacity:.55;cursor:not-allowed}
+@media(forced-colors:active){.watchControls input{appearance:auto}.watchControls input::before{display:none}}
+#advancedBody small:empty{display:none}
+.levelSummary{margin:0;gap:5px;padding:16px;box-shadow:var(--hollow);background:var(--well);border-radius:20px}
+.levelSummary strong{font-size:28px}.levelSummary p{margin:0}
+.newsBoard,.newsFeed{display:grid;gap:16px;grid-template-columns:minmax(0,1fr);min-width:0}
+.newsBoard .switch{margin:0}.newsBoard .switch button{min-height:44px}
+.newsLabels{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 12px;color:var(--dim);font-size:13px;margin:0 0 8px}
+.newsLabels b{font-size:14px}.newsEntry>a{color:var(--copper);display:inline-flex;align-items:center;min-height:44px;font-size:14px}
+#market #panel .newsEntry:has(.newsLabels)>small:before{display:none}
+#market #panel .newsDates summary{border:none;padding:0 5px;color:var(--dim);background:none}
+.newsDates button{margin:4px 6px 4px 0}
 #navRanks button.row{background:transparent;color:var(--ink)}
 /* 按下當下清單可能由五列變空，浮窗邊界不能在放手前移到指尖下方。 */
 #chipDetail:has(#holdingFund){height:min(88dvh,820px)}
