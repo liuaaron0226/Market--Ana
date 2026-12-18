@@ -52,7 +52,7 @@
           <div class="settingRow">使用權限<b id="accessLevel">確認中</b></div>
           <a class="settingRow" id="accountLink" href="/admin/" hidden>帳號與權限管理 <span>›</span></a>
           <a class="settingRow" id="notifyLink" href="/?classic=1#notify" hidden>到價推播設定 <span>›</span></a>
-          <a class="settingRow" id="portfolioLink" href="/portfolio.html" hidden>持股與自選管理 <span>›</span></a>
+          <a class="settingRow" id="portfolioLink" href="#portfolio" hidden>持股與自選管理 <span>›</span></a>
           <small id="accountNote"></small>
         </section>
         <section class="sheet">
@@ -68,13 +68,13 @@
       <div class="sheet overview">
         <section class="marketMain">
           <div class="marketHero">
-            <div class="line"><h2>加權指數</h2><small id="asOf"></small></div>
+            <div class="line"><details id="marketPicker"><summary><h2>加權指數</h2></summary><div id="marketSymbol" aria-label="切換市場"></div></details><small id="asOf"></small></div>
             <div class="line indexQuote"><strong id="close"></strong><b id="delta"></b></div>
             <div id="dailyRange" hidden></div>
-            <button id="openMarkets" aria-haspopup="dialog">分時與 K 線 · 台股／美股／日韓 ›</button>
           </div>
           <div class="switch" aria-label="大盤解讀"><button data-lens="price" aria-pressed="true">技術面</button><button data-lens="flow" aria-pressed="false">資金</button><button data-lens="brief" aria-pressed="false">盤勢解讀</button><button data-lens="news" aria-pressed="false">消息</button></div>
           <div id="panel"></div>
+          <div id="quotes" hidden></div>
         </section>
         <section class="side"><h2>籌碼與資金</h2><div id="signals"></div></section>
       </div>
@@ -88,7 +88,7 @@
     <section id="portfolio" hidden>
       <div class="sheet portfolio"><div class="line"><h2>帳戶清單</h2><button id="newPosition" disabled>新增</button></div>
         <div class="switch"><button data-list="holdings" aria-pressed="true">我的持股</button><button data-list="watchlist" aria-pressed="false">自選觀察</button></div><div id="positions"></div>
-        <a class="settingRow" href="/portfolio.html">經典版進階管理 <span>›</span></a>
+        <details id="advanced" hidden><summary class="settingRow">進階管理</summary><div id="advancedBody"></div></details>
         <dialog id="positionEditor" aria-labelledby="editorTitle">
           <div class="line"><h2 id="editorTitle"></h2><button type="button" aria-label="關閉編輯" id="closeEditor">×</button></div>
           <label id="positionSearch">股票、ETF 或基金<input id="positionQuery" type="search" placeholder="代號或名稱" autocomplete="off"></label>

@@ -158,7 +158,7 @@
     const { day, ref, top, bottom } = model;
     const isIndex = model.kind === 'index';
     const count = model.n || N, hasVolume = !model.noVolume;
-    const W = Math.max(280, host.clientWidth);
+    const W = Math.max(model.insetLabels ? 220 : 280, host.clientWidth);
     const priceH = W > 600 ? 300 : 214, gap = hasVolume ? 10 : 0, volH = !hasVolume ? 0 : W > 600 ? 72 : 54, axisH = 20;
     const H = priceH + gap + volH + axisH, padR = 2;
     const x = i => i / (count - 1) * (W - padR);

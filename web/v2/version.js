@@ -215,7 +215,10 @@
   document.addEventListener('pointerup',finish,true);
   document.addEventListener('pointercancel',finish,true);
   document.addEventListener('click',e=>{
-    if (blockClick && e.detail>0 && e.target.closest(rails)) {e.preventDefault();e.stopImmediatePropagation();}
+    // A rail can reflow on pointerdown. The release click may land on the row beneath it.
+    if (blockClick && e.detail>0 && e.isTrusted) {
+      blockClick=false;e.preventDefault();e.stopImmediatePropagation();
+    }
   },true);
   document.addEventListener('dragstart',e=>{if(e.target.closest(rails))e.preventDefault();});
   window.researchSwipe=function(root,turn) {
