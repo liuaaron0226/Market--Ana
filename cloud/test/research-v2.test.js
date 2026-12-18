@@ -37,6 +37,32 @@ test('V1 remains available; V2 defaults off and cannot be widened to all', async
     }
   }
 });
+test('approved rollout rechecks the existing account on every V2 request and grants no admin role',async()=>{
+  const mode='approved',prefs={cookie:'market-entry=v2'};
+  assert.equal((await visit('/v2/',null,mode)).status,401);
+  for(const who of [OWNER,friend]){
+    for(const path of ['/v2/','/v2/stock.html','/v2/positions.js','/v2/quotes.js','/v2/replay/app.js']){
+      const result=await visit(path,who,mode);
+      assert.equal(result.status,200,path);
+      assert.match(result.headers.get('cache-control'),/no-store/);
+    }
+    assert.equal((await (await visit('/api/features',who,mode)).json()).features.research_desk_v2,true);
+    assert.equal((await visit('/',who,mode,prefs)).headers.get('location'),'/v2/');
+    assert.equal((await visit('/?classic=1',who,mode,prefs)).status,200);
+  }
+  assert.equal((await visit('/admin/',friend,mode)).status,403);
+  assert.equal((await visit('//v2/index.html',friend,mode)).status,404);
+  assert.equal((await visit('/api/research-desk/replay',friend,mode)).status,503);
+  const change=state=>env.DB.prepare('UPDATE users SET status = ? WHERE email = ?').bind(state,friend).run();
+  try{
+    for(const state of ['pending','rejected','disabled']){
+      await change(state);
+      for(const path of ['/','/v2/'])assert.equal((await visit(path,friend,mode,prefs)).headers.get('location'),'/apply/');
+      for(const path of ['/v2/app.js','/api/research-desk/daily','/api/research-desk/replay'])assert.equal((await visit(path,friend,mode,prefs)).status,403);
+    }
+  }finally{await change('approved');}
+});
+
 test('V2 routes require the normal authentication and keep a canonical entry', async () => {
   for (const path of ['/v2', '/v2/', '/api/research-desk/replay']) assert.equal((await visit(path,null,'owner')).status,401);
   assert.equal((await visit('/v2',friend,'owner')).status,404);
@@ -98,6 +124,9 @@ test('daily research is owner-only and isolates mismatched prices, dates and fut
     const res=await visit(path,OWNER,'owner');
     assert.match(res.headers.get('cache-control'),/no-store/);
     assert.deepEqual(await res.json(),research);
+    const approved=await visit(path,friend,'approved');
+    assert.match(approved.headers.get('cache-control'),/no-store/);
+    assert.deepEqual(await approved.json(),research);
     market.index_close=101;
     assert.equal((await (await visit(path,OWNER,'owner')).json()).market,null);
     nav.fetched_at='2026-11-09T16:00:00Z';
