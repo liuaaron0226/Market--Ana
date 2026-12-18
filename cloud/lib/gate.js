@@ -16,6 +16,7 @@ import { defaultIndexLiveService } from "./index-live.js";
 import { researchDeskVisible, analysisHidden, brokerBranchesVisible, chainMapVisible, impactWatchVisible, indexIntradayVisible, liveChartsVisible, liveQuotesVisible, marketBriefVisible, marketNewsVisible, policyForViewer, releasePolicy, stockEtfsVisible, stockFactsVisible, stockFundsVisible, stockSignalsVisible } from "./release-policy.js";
 import { isOwnerEmail } from "./owner.js";
 import { researchReplay } from "./research-replay.js";
+import { researchPositions } from "./research-positions.js";
 import { CODE_PATTERN, CODE_RE, isExchangeCode } from "./codes.js";
 import { FORECAST_PATH, handleForecastApi } from "./forecast.js";
 import { WATCH_PATH, handleWatchApi } from "./watch.js";
@@ -1125,11 +1126,15 @@ export async function handle(request, env, next, deps = defaultDeps) {
       if (path === "/v2" || path === "/v2/replay") {
         return new Response(null, { status: 302, headers: { location: path + "/", "cache-control": "no-store" } });
       }
-      if (path === '/api/research-desk/replay' || path === '/api/research-desk/daily') {
+      if (['/api/research-desk/replay','/api/research-desk/daily','/api/research-desk/holdings'].includes(path)) {
         if (request.method !== 'GET') return fail(405, '方法不允許');
         const limited = await consumeMarket(env, email, deps);
         if (limited) return limited;
         if (path === '/api/research-desk/replay') return await researchReplay(env.STATE);
+        if (path === '/api/research-desk/holdings') {
+          const report = await researchPositions(env.STATE, deps.marketPack?.overview?.analysis).catch(() => null);
+          return report ? json(200, report) : fail(503, '沒有可核對的每日持股');
+        }
         return dailyResearch(deps);
       }
       if (!path.startsWith('/v2/')) return fail(404, '找不到');

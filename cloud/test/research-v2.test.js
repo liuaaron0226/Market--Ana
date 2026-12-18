@@ -110,7 +110,39 @@ test('replay is a private pinned object and fails closed on missing or altered c
   assert.match(response.headers.get('cache-control'),/no-store/);
 });
 
-test('daily research is owner-only and isolates mismatched prices, dates and future NAV', async () => {
+test('ETF comparisons require approved access, verified private bytes and consecutive market sessions',async()=>{
+  const path='/api/research-desk/holdings', day='2026-12-17';
+  const days=['2026-12-15','2026-12-16',day];
+  deps.marketPack={overview:{analysis:{meta:{cutoff_date:day},daily:days.map(date=>({date,close:100}))}}};
+  const item={code:'1001',name:'測試股',shares:9,before:8,delta:1,weight:10,prior:8,kind:'up',adjusted:null};
+  const fund={code:'00981A',name:'測試基金',day,previous:days[1],source:'report',items:[item],evidence:[{url:'not for clients'}]};
+  const data={schema:'etf-positions/v1',asOf:day,count:1,universe:1,current:1,observedAt:'2026-12-17T12:00:00Z',funds:[fund]};
+  const encode=obj=>new TextEncoder().encode(JSON.stringify(obj));
+  let reads=0,corrupt=false;
+  const STATE={get:async key=>{
+    reads++;
+    const bytes=encode(data),sha256=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),n=>n.toString(16).padStart(2,'0')).join('');
+    const rel=key.split('/').at(-1);
+    if(rel!==day+'.json'&&rel!==sha256+'.json')return null;
+    const value=rel===day+'.json'?encode({asOf:day,sha256}):corrupt?encode({}):bytes;
+    return {size:value.byteLength,arrayBuffer:async()=>value.buffer};
+  }};
+  try{
+    assert.equal((await visit(path,friend,'owner',{STATE})).status,404);
+    assert.equal((await visit(path,null,'approved',{STATE})).status,401);
+    assert.equal(reads,0);
+    const res=await visit(path,friend,'approved',{STATE});assert.equal(res.status,200);
+    assert.match(res.headers.get('cache-control'),/no-store/);
+    const value=await res.json();assert.equal(value.funds[0].items[0].delta,1);assert.equal(value.funds[0].evidence,undefined);
+    for(const previous of [days[0],day,'2026-12-18']){
+      fund.previous=previous;assert.equal((await visit(path,OWNER,'approved',{STATE})).status,503);
+    }
+    fund.previous=days[1];item.delta=5;assert.equal((await visit(path,OWNER,'approved',{STATE})).status,503);
+    item.delta=1;corrupt=true;assert.equal((await visit(path,OWNER,'approved',{STATE})).status,503);
+  }finally{delete deps.marketPack;}
+});
+
+test('daily research checks roles and isolates mismatched prices, dates and future NAV', async () => {
   const path='/api/research-desk/daily', day='2026-11-09';
   for (const [user,mode,status] of [[null,'owner',401],[friend,'owner',404],[OWNER,'off',404],[OWNER,'owner',503]]) {
     assert.equal((await visit(path,user,mode)).status,status);

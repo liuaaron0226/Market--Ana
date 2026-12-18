@@ -84,6 +84,7 @@ test_overseas_inputs
 test_overseas_peers
 test_plain_daily
 test_public_log
+test_research_positions
 test_screen_snapshots_kept
 test_sector_rotation
 test_short_term_evaluation

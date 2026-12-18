@@ -235,6 +235,21 @@ footer{justify-content:center;margin-block:24px}.portfolio{max-width:780px;margi
 #positionForm{margin-top:16px}
 #positionForm [type=submit]{background:var(--active);color:var(--key-ink);margin-left:auto;min-width:100px}
 #positionError:not(:empty){color:var(--copper);margin:16px 0 0}
+#navRanks button.row{background:transparent;color:var(--ink)}
+/* 按下當下清單可能由五列變空，浮窗邊界不能在放手前移到指尖下方。 */
+#chipDetail:has(#holdingFund){height:min(88dvh,820px)}
+@media(max-width:600px){#chipDetail:has(#holdingFund){height:94dvh}}
+#chipBody .holdingStamp,.holdingCounts,.holdingCounts span,.holdingRows .row>small{display:flex;align-items:center;justify-content:space-between;gap:5px;flex-wrap:wrap}
+#chipBody .holdingStamp{margin:13px 4px 10px;color:var(--copper);font-size:12px}
+.holdingCounts{padding:13px 14px;margin:0 0 15px;background:var(--paper);border-radius:19px;box-shadow:var(--key);color:var(--dim);font-size:13px}
+.holdingCounts b{font-size:18px;line-height:1.35;font-variant-numeric:tabular-nums}
+#chipBody .holdingRows .row{grid-template-columns:minmax(0,1fr) minmax(0,1.42fr);gap:6px 9px;padding:14px 5px;line-height:1.4}
+.holdingRows .row>span:nth-child(2){text-align:right;overflow-wrap:anywhere}
+.holdingRows .row>small{grid-column:1/-1;font-size:12px;line-height:1.6}
+.holdingRows .row span small{margin-top:4px;font-size:12px}
+.holdingSource{display:block;margin:12px 3px 0;overflow-wrap:anywhere}
+.holdingFoot{margin:14px 2px;flex-wrap:wrap;gap:8px}
+.holdingFoot button{padding:4px 10px;color:var(--copper)}
 .study .rankPosition button{min-width:0;max-width:42px;flex:1;min-height:40px}
 .study .rankPosition button::before{width:min(14px,55%)}
 .study .row{gap:12px;line-height:1.55}
