@@ -18,6 +18,11 @@ on:
         required: false
         type: boolean
         default: true
+      positions_only:
+        description: "只驗證或更新主動 ETF 每日持股（依最近已收盤交易日，不更新其他籌碼）"
+        required: false
+        type: boolean
+        default: false
       trigger_source:
         description: "觸發來源（執行紀錄用）"
         required: false
@@ -67,6 +72,7 @@ jobs:
             fi
           done
       - name: 各來源獨立更新，未到齊保留最後成功資料
+        if: inputs.positions_only != true
         run: |
           day="$DAY_INPUT"
           if [ -z "$day" ]; then
@@ -83,3 +89,19 @@ jobs:
           path: ${{ runner.temp }}/chips-result.json
           retention-days: 7
           if-no-files-found: warn
+      - name: 主動 ETF 持股（僅排程晚間、晨間補件或明確指定）
+        if: >-
+          !cancelled() && github.ref == 'refs/heads/main' &&
+          (github.event_name == 'schedule' || inputs.positions_only == true) &&
+          (vars.MARKET_ANA_RESEARCH_HOLDINGS == 'on' || (inputs.positions_only == true && inputs.dry_run == true))
+        env:
+          MARKET_ANA_RESEARCH_HOLDINGS: ${{ vars.MARKET_ANA_RESEARCH_HOLDINGS }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
+            hour=$(date +%H)
+            if [ "$hour" -ge 10 ] && [ "$hour" -lt 20 ]; then exit 0; fi
+          fi
+          args=()
+          if [ "$DRY_RUN" = "false" ]; then args+=(--publish); fi
+          if [ -n "$DAY_INPUT" ]; then args+=(--date "$DAY_INPUT"); fi
+          python -X utf8 research_positions.py "${args[@]}"

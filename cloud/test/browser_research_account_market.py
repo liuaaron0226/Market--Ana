@@ -37,6 +37,14 @@ def run(engine, width, part):
                 errors.append('missing account origin')
                 return route.fulfill(status=403,json={})
             writes.append(key)
+        if key == '/api/research-desk/holdings' and part=='etf':
+            entry=dict(code='1101',name='測試公司',before=1200,shares=1800,prior=3,weight=2,delta=600,adjusted=None,kind='up')
+            records=[dict(entry,code=str(1101+i)) for i in range(7)]
+            records.extend([dict(entry,code='1200',before=0,prior=0,delta=1800,kind='new'),dict(entry,code='1300',shares=0,weight=0,delta=-1200,kind='exit')])
+            funds=[dict(code='00404A',name='測試基金',day='2026-12-17',previous='2026-12-16',source='report',items=records),
+                   dict(code='00985A',name='延後揭露',day='2026-12-16',previous='2026-12-15',source='report',items=[dict(entry,before=1800,delta=0,kind='same')]),
+                   dict(code='00980A',name='缺件基金',day=None,items=[])]
+            return route.fulfill(json={'asOf':'2026-12-17','cutoff':'2026-12-17','current':1,'universe':3,'count':2,'funds':funds})
         if key in files:
             return route.fulfill(path=files[key])
         if key == '/api/stocks/search':
@@ -96,6 +104,19 @@ def run(engine, width, part):
             assert p.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
             OUT.mkdir(exist_ok=True)
             p.screenshot(path=OUT/f'{engine.name}-{width}-{label}.png')
+        if part=='etf':
+            p.goto(BASE+'#ideas');l('#navRanks .fundBoard .row').first.tap();l('#holdingFund').wait_for()
+            assert l('#holdingFund').input_value()=='00404A' and '/api/research-desk/replay' not in reads
+            assert l('.holdingRows .row:visible').count()==5 and '+600' in l('.holdingRows').inner_text()
+            assert '調整估計' not in l('.holdingRows').inner_text()
+            l('.holdingRows').press('ArrowRight');assert l('.holdingRows .row:visible').count()==4
+            for kind,label in [('exit','1300'),('new','1200')]:
+                l('[data-move='+kind+']').tap();assert label in l('.holdingRows').inner_text()
+            shot('fund-changes')
+            l('#holdingFund').select_option('00985A');assert '尚未更新' in l('#chipBody').inner_text() and '股數沒有變化' in l('#chipBody').inner_text()
+            top=l('#chipDetail').bounding_box()['y'];l('[data-move=new]').tap();p.wait_for_timeout(280)
+            assert l('#chipDetail').is_visible() and abs(l('#chipDetail').bounding_box()['y']-top)<1
+            l('#holdingFund').select_option('00980A');assert '尚缺' in l('#chipBody').inner_text() and not l('.holdingRows').count()
         if part in ('feedback','all'):
             p.goto(BASE+'#settings');l('#motion').wait_for()
             assert l('#sound').count() and not l('#sound').is_checked(), '缺少預設靜音的音效偏好'

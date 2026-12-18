@@ -845,17 +845,88 @@
       return {layers:p.CHAIN.layers,FOCUS:{checked:p.FOCUS.checked,nav:p.FOCUS.nav,profiles:p.FOCUS.profiles}};
     }).catch(e=>{studyData=null;throw e;});
   }
-  async function study(mode) {
+  function dailyPositions(box,report,requested){
+    const picker=el('select'),detail=el('div'),foot=el('div',null,'line holdingFoot');
+    picker.id='holdingFund';picker.setAttribute('aria-label','選擇主動 ETF');
+    for(const fund of report.funds)picker.add(new Option(`${fund.code} ${fund.name}`,fund.code));
+    if(requested&&!report.funds.some(f=>f.code===requested))picker.add(new Option(`${requested} · 無持股資料`,requested));
+    if(requested)picker.value=requested;
+    const monthly=el('button','月報前十 ›','historyLink');
+    monthly.onclick=()=>study('monthly',picker.value);
+    foot.append(el('small',`可比 ${report.count}/${report.universe} · ${report.cutoff.slice(5).replace('-','/')} 更新 ${report.current} 檔`),monthly);
+    const kinds={up:'增加',down:'減少',new:'新進',exit:'退出',same:'不變'};
+    const signed=(v,d=0)=>`${v>0?'+':''}${num(v,d)}`;
+    picker.onchange=()=>{
+      detail.replaceChildren();
+      const f=report.funds.find(v=>v.code===picker.value);
+      if(!f?.day||!isCurrent(f.day)||f.day>report.cutoff||!date(f.previous)||f.previous>=f.day||!f.items?.length){
+        detail.append(el('p','尚缺可比較的兩個交易日持股。'));return;
+      }
+      const stamp=el('div',null,'holdingStamp');
+      stamp.append(el('small',`${f.previous} → ${f.day}`));
+      if(f.day!==report.cutoff)stamp.append(el('b','尚未更新'));
+      detail.append(stamp);
+      const counts=Object.fromEntries(Object.keys(kinds).map(k=>[k,f.items.filter(r=>r.kind===k).length]));
+      const changes=f.items.length-counts.same;
+      const summary=el('div',null,'holdingCounts');
+      for(const k of ['up','down','new','exit']){
+        const cell=el('span',kinds[k]),v=el('b',counts[k]);v.dataset.sign=['up','new'].includes(k)?'+':'-';cell.append(v);summary.append(cell);
+      }
+      detail.append(summary);
+      if(!changes)detail.append(el('p','兩日股數沒有變化。'));
+      const group=el('div');detail.append(group);
+      tabs(group,'move',{changes:'異動',new:'新進',exit:'退出',all:'全部'},changes?'changes':'all',(content,kind)=>{
+        const cards=el('div',null,'flowPages holdingRows'),pager=el('div',null,'rankPosition');
+        for(const h of f.items){
+          if(kind==='changes'?h.delta===0:kind!=='all'&&h.kind!==kind)continue;
+          const row=el('div',null,'row'),title=el('span',h.name),data=el('span');
+          const diff=el('b',`${signed(h.delta)} 股`);diff.dataset.sign=sign(h.delta);
+          title.append(el('small',`${h.code} · ${kinds[h.kind]}`));
+          data.append(diff,el('small',`${num(h.before,0)} → ${num(h.shares,0)} 股`));
+          const weight=el('small',`權重 ${num(h.prior)}% → ${num(h.weight)}%`);
+          if(Number.isFinite(h.adjusted))weight.append(el('span',`申贖調整估計 ${signed(h.adjusted,2)} 股`));
+          row.append(title,data,weight);cards.append(row);
+        }
+        if(!cards.childElementCount){content.append(el('p',kind==='changes'?'兩日股數沒有變化。':`本期沒有${kind==='exit'?'退出':'新進'}。`));return;}
+        content.append(cards,pager);flowPages(cards,pager);
+      });
+      const [name,url]={
+        report:['SheenArtem 公開彙整','https://github.com/SheenArtem/TWActiveETFCrawler'],
+        supplement:['Crawler_ETF 公開彙整','https://github.com/wangdriver1-lgtm/Crawler_ETF'],
+        fubon:['富邦投信資產明細','https://websys.fsit.com.tw/FubonETF/Trade/Assets.aspx?stkId=00405A&ddate='+f.day.replaceAll('-','/')+'&lan=TW']
+      }[f.source];
+      const source=el('small',null,'holdingSource'),link=el('a',name+' ↗');
+      link.href=url;link.target='_blank';link.rel='noopener noreferrer';
+      source.append(link,' · 股數差不等於實際買賣。');detail.append(source);
+    };
+    box.replaceChildren(picker,detail,foot);picker.onchange();
+  }
+  async function study(mode,code) {
     const item=selectedStock,box=el('div',null,'study');
     $('chipTitle').textContent=mode==='stock'?(item?.name||'個股歷史'):'主動 ETF 歷史研究';
     $('chipBody').replaceChildren(box);box.textContent='載入歷史資料…';presentSheet();
     if(mode==='stock'){if(item)stockStudy(box,item);else box.textContent='本期沒有可查詢的個股。';return;}
+    if(mode==='changes'){
+      $('chipTitle').textContent='每日持股變化';box.textContent='讀取每日持股…';
+      const report=await read('/api/research-desk/holdings').catch(()=>null);
+      if(!box.isConnected||!sheet.open)return;
+      if(report?.funds?.length&&isCurrent(report.cutoff)&&report.cutoff===$('ideaDay').textContent){
+        dailyPositions(box,report,code);return;
+      }
+      if(code){
+        const fallback=el('button','查看封存月報');fallback.onclick=()=>study('monthly',code);
+        box.replaceChildren(el('p','此期每日持股尚未就緒。'),fallback);return;
+      }
+    }
     try {
       const pack=await studyPack();
       if(!box.isConnected||!sheet.open)return;
-      if(mode==='changes'){
-        $('chipTitle').textContent='主動 ETF 持股變化';
+      if(mode==='changes'||mode==='monthly'){
+        $('chipTitle').textContent=mode==='changes'?'每日持股未就緒 · 封存資料':'月報前十與歷史持股';
+        if(code&&!pack.FOCUS.profiles[code]){box.textContent='這檔基金尚無可查的月報前十。';return;}
         fundChanges(box,pack.FOCUS);
+        const select=box.querySelector('select');
+        if(code&&select){select.value=code;select.onchange();}
       }else fundStudy(box,pack.FOCUS);
     } catch (_) {studyData=null;box.textContent='歷史資料暫時無法載入。';}
   }
@@ -869,7 +940,8 @@
       const board=el('div',null,'fundBoard');
       const top=Math.max(1,...(rows||[]).map(r=>Math.abs(r.pct)));
       for (const [i,r] of (rows||[]).entries()) {
-        const row=el('div',null,'row'),name=el('span',r.name),value=el('b',pct(r.pct));
+        const row=el('button',null,'row'),name=el('span',r.name),value=el('b',pct(r.pct));
+        row.setAttribute('aria-haspopup','dialog');row.onclick=()=>study('changes',r.code);
         value.dataset.sign=sign(r.pct);value.style.setProperty('--share',Math.abs(r.pct)/top);
         name.append(el('small',r.code));row.append(el('span',i+1,'rankMedal'),name,value);board.append(row);
       }
