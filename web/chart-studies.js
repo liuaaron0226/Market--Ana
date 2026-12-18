@@ -651,7 +651,8 @@
         if (finite(value) && value >= 0) maximum = Math.max(maximum, value);
       }
       const scale = maximum > 0 ? maximum : 1;
-      const barWidth = Math.max(1, Math.min(14, geo.step * 0.64));
+      const pen = key === 'volume' && this.chart.opts?.deskInk;
+      const barWidth = pen ? pen.volumeWidth(geo.step) : Math.max(1, Math.min(14, geo.step * 0.64));
 
       context.save();
       context.beginPath();
@@ -670,6 +671,13 @@
         if (!finite(value) || value < 0) continue;
         const x = geo.l + geo.step * (index - start + 0.5);
         const barHeight = value === 0 ? 0 : Math.max(1, value / scale * plotHeight);
+        if (pen && barHeight > 0) {
+          const {open,close} = candles[index], colors = pen.colors;
+          context.fillStyle = close > open ? colors.up : close < open ? colors.down : colors.flat;
+          context.globalAlpha = index === end-1 ? 1 : .7;
+          context.beginPath();context.roundRect(x - barWidth/2, bottom-barHeight, barWidth, barHeight, barWidth/2);context.fill();
+          continue;
+        }
         if (this.chart.opts?.periodStudies && key === 'volume') {
           const { open, close } = candles[index];
           context.fillStyle = token(this, close > open ? '--up' : close < open ? '--down' : '--dim');

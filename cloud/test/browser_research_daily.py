@@ -46,7 +46,7 @@ def journey(engine, width):
                 return route.fulfill(json=dict(date=stamp,kind=kind,version=pack['version'],tables=pack['details'][stamp][kind]))
             if url == BASE+'api/research-desk/daily':
                 return route.fulfill(json=payload)
-            if url.startswith(BASE+'v2/') and url.split('/')[-1] in ('','style.css','stock.css','app.js','version.js'):
+            if url.startswith(BASE+'v2/') and url.split('/')[-1] in ('','style.css','stock.css','app.js','version.js','positions.js','quotes.js','quotes.css','funds.js','funds.css'):
                 return route.fulfill(path=WEB/(url.split('/')[-1] or 'index.html'))
             route.abort()
         p.route('**/*', respond)
@@ -56,7 +56,8 @@ def journey(engine, width):
         loc = p.locator
         loc('#ideas').filter(has_text='合成公司0').wait_for()
         assert '合成公司1' not in loc('#ideas').inner_text()
-        assert '合成主動' in loc('#ideas').inner_text()
+        active=loc('#navRanks .fundPage:not([inert])')
+        assert '合成主動' in active.inner_text()
         assert '1～6 個月' in loc('#picks').inner_text() and '產業鏈行情' not in loc('#picks').inner_text()
         assert '支撐' in loc('#picks .priceFigure').inner_text() and '五日線' in loc('#picks .priceFigure').inner_text()
         assert '量比' in loc('#picks .priceFigure').inner_text() and '收盤' in loc('#picks .priceFigure').inner_text()
@@ -86,7 +87,9 @@ def journey(engine, width):
             loc(f'[data-kind={key}]').click()
             assert loc('#ideas [data-pick="1100"]').count()==1
         loc('[data-period=ytd]').click()
-        assert '不排名' in loc('#ideas').inner_text() and '合成主動' not in loc('#ideas').inner_text()
+        assert '不排名' in active.inner_text() and '合成主動' not in active.inner_text()
+        assert not active.locator('.row').count() and loc('#navRanks [aria-pressed=true]').get_attribute('data-period')=='ytd'
+        loc('[data-period="3m"]').click();assert '合成主動' in active.inner_text()
         assert p.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
         if os.getenv('RESEARCH_MARKET_CHECK'):
             actual = json.loads(Path(os.environ['RESEARCH_MARKET_CHECK']).read_bytes())
@@ -178,7 +181,7 @@ def rollover(engine):
             return route.fulfill(json={'analysis':{'meta':{'cutoff_date':day},'daily':[{'date':day,'close':100}]}})
         if url==BASE+'api/research-desk/daily':
             return route.fulfill(json={'schema':'research-daily/v1','day':day,'nav':nav})
-        if url.startswith(BASE+'v2/') and url.split('/')[-1] in ('','style.css','stock.css','app.js','version.js'):
+        if url.startswith(BASE+'v2/') and url.split('/')[-1] in ('','style.css','stock.css','app.js','version.js','positions.js','quotes.js','quotes.css','funds.js','funds.css'):
             return route.fulfill(path=WEB/(url.split('/')[-1] or 'index.html'))
         route.abort()
     b=engine.launch(headless=True)

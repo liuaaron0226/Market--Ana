@@ -258,13 +258,21 @@
     if (hasVolume) {
       const middle = drawn.filter(i => i > 0 && i < N - 1).map(i => day.slots[i].volume);
       vMax = Math.max(1, ...(middle.length ? middle : drawn.map(i => day.slots[i].volume))) * 1.05;
-      const bw = Math.max(1, (W - padR) / N * 0.62);
+      const pen = !isIndex && model.deskInk;
+      const bw = pen ? pen.volumeWidth((W-padR)/N) : Math.max(1, (W - padR) / N * 0.62);
       const bars = svgEl('g', { class: 'ts-vol' });
       drawn.forEach(i => {
         const v = day.slots[i].volume;
         if (!v) return;
         const h = Math.max(1, Math.min(1, v / vMax) * volH);
-        bars.append(svgEl('rect', { x: (x(i) - bw / 2).toFixed(2), y: (vTop + volH - h).toFixed(2), width: bw.toFixed(2), height: h.toFixed(2) }));
+        const bar = svgEl('rect', { x: (x(i) - bw / 2).toFixed(2), y: (vTop + volH - h).toFixed(2), width: bw.toFixed(2), height: h.toFixed(2) });
+        if (pen) {
+          const previous = day.slots[i-1]?.price, current = day.slots[i].price;
+          bar.setAttribute('rx', bw/2);
+          bar.style.fill = current > previous ? pen.colors.up : current < previous ? pen.colors.down : pen.colors.flat;
+          bar.style.opacity = i === day.last ? 1 : .7;
+        }
+        bars.append(bar);
       });
       svg.append(bars,
         svgEl('line', { x1: 0, x2: W, y1: vTop + volH + 0.5, y2: vTop + volH + 0.5, class: 'ts-grid' }),

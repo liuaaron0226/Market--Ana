@@ -11,11 +11,16 @@ const SOURCE = new URL("../../web/kchart.js", import.meta.url);
 
 // 每個樣式變數回傳自己的名字，畫布上用了哪個顏色一看就知道。shadow 是 --candle-shadow 的值（空字串＝主題沒有給）。
 function load({ shadow = "rgba(0,0,0,.2)", rim = "" } = {}) {
-  const rects = [];
+  const rects = [], shapes = [];
   let pass = 0;
   const state = { fillStyle: "", globalAlpha: 1 };
   const context2d = new Proxy(state, {
     get(target, name) {
+      if (name === "roundRect") return (left, top, width, height) => {target.box = {left,top,width,height};};
+      if (name === "beginPath") return () => {target.box = null;};
+      if (name === "fill" || name === "stroke") return () => {
+        if (target.box) shapes.push({...target.box, pass, method:name, color:target[name + "Style"]});
+      };
       if (name === "measureText") return text => ({ width: String(text).length * 7 });
       if (name === "fillRect") return (left, top, width, height) => rects.push({ pass, fill: target.fillStyle, alpha: target.globalAlpha, left, top, width, height });
       if (name === "clearRect") return () => { pass += 1; };
@@ -50,7 +55,7 @@ function load({ shadow = "rgba(0,0,0,.2)", rim = "" } = {}) {
   };
   vm.createContext(sandbox);
   vm.runInContext(readFileSync(SOURCE, "utf8"), sandbox, { filename: "kchart.js" });
-  return { KChart: sandbox.window.KChart, FakeElement, rects, lastPass: () => pass };
+  return { KChart: sandbox.window.KChart, FakeElement, rects, shapes, lastPass: () => pass };
 }
 
 function candles(count) {
@@ -130,4 +135,28 @@ test("盤中最後一根（半透明加外框）底下不畫影子，不然影�
   chart.setData(candles(40), { count: 40 });
   const inPass = view.rects.filter(rect => rect.pass === view.lastPass());
   assert.equal(inPass.filter(rect => rect.fill === "rgba(0,0,0,.2)").length, 39);
+});
+
+test("V2 原版：長紅空心、黑 K 實心、一字鎖依前收且不加浮雕；其他入口未啟用時沿用原畫法", () => {
+  const {KChart, FakeElement, shapes, rects} = load();
+  const script = readFileSync(new URL("../../web/v2/version.js", import.meta.url), "utf8");
+  const window = { addEventListener() {} };
+  const document = {
+    documentElement: { dataset: {}, style: { setProperty() {} } },
+    getElementById: () => null, addEventListener() {},
+  };
+  vm.runInNewContext(script, {window, document, matchMedia: () => ({matches:false})});
+  const chart = new KChart(new FakeElement(), {macd:false,inlineAxis:true,deskInk:window.researchInk});
+  const rows = candles(24);
+  rows[2] = {...rows[2],open:110,high:110,low:110,close:110};
+  chart.setData(rows,{count:24});
+  assert.ok(shapes.some(r=>r.color==="#b23d36" && r.method==="stroke"));
+  assert.ok(shapes.some(r=>r.color==="#116657" && r.method==="fill"));
+  assert.ok(shapes.some(r=>r.height===3 && r.method==="fill" && r.color==="#b23d36"));
+  assert.ok(!rects.some(r=>r.fill==="rgba(0,0,0,.2)"));
+  document.documentElement.dataset.theme = 'dark';
+  shapes.length = 0;
+  chart.draw();
+  assert.ok(shapes.some(r=>r.method==='stroke' && r.color==='#ff8680'));
+  assert.ok(shapes.some(r=>r.method==='fill' && r.color==='#15151b'));
 });

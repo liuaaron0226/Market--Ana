@@ -1,0 +1,51 @@
+.fundSide,#navRanks,.fundPage,.fundViewport,.fundStudy{min-width:0;max-width:100%}
+.fundViewport{overflow:hidden;touch-action:pan-y pinch-zoom;cursor:grab;user-select:none;-webkit-user-select:none;overscroll-behavior-x:contain}
+.fundViewport:active{cursor:grabbing}
+.fundTrack{display:flex;align-items:stretch;width:100%;padding:0;margin:0}
+.fundPage{box-sizing:border-box;flex:0 0 100%;align-content:start;min-width:0}
+.fundPage[inert]{pointer-events:none}
+.fundViewport:focus-visible,.fundPage :focus-visible{outline:2px solid var(--copper);outline-offset:-3px}
+#navRanks .fundPage .fundBoard{gap:10px;margin:0;padding:4px 11px 15px;min-height:320px}
+#navRanks .fundPage>small{padding:0 5px 5px;color:var(--dim);font-variant-numeric:tabular-nums}
+#navRanks .fundPage .row{min-height:65px;line-height:1.35;text-align:left;touch-action:pan-y pinch-zoom}
+#navRanks .fundPage .row>b{text-align:right}
+#navRanks .fundPage .row>span:nth-child(2){overflow-wrap:anywhere}
+#navRanks .fundPage>p,.fundStudy p{padding:22px 14px;line-height:1.7;text-align:center;color:var(--dim);text-wrap:balance}
+#chipDetail:has(.fundStudy){height:min(88dvh,820px)}
+#chipBody .fundStudy #holdingFund{margin:0 0 4px;max-width:100%;min-width:0;white-space:nowrap;text-overflow:ellipsis;font-size:16px;font-weight:650}
+#chipBody .fundStudy .switch{margin:9px 0 12px;padding:4px;--pad:4px;touch-action:pan-y}
+#chipBody .fundStudy .switch button{min-width:0;padding:0 1px;min-height:44px;font-size:14px;white-space:nowrap}
+#chipBody .fundStudy .holdingStamp{margin:8px 5px 10px;color:var(--dim);font-variant-numeric:tabular-nums}
+#chipBody .fundStudy .holdingCounts{background:var(--well);box-shadow:var(--hollow);border-radius:19px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;padding:12px 0;margin:0 0 12px}
+#chipBody .fundStudy .holdingCounts span{display:grid;justify-content:center;text-align:center;gap:4px;font-size:13px;line-height:1.3;color:var(--dim)}
+#chipBody .fundStudy .holdingCounts span+span{border-left:1px solid var(--rule)}
+#chipBody .fundStudy .holdingCounts b{font-size:20px;line-height:1.15;font-variant-numeric:tabular-nums}
+.fundStudy .holdingRows{border-radius:20px;box-shadow:var(--key);background:var(--paper)}
+#chipBody .holdingRows .positionLink{display:grid;text-decoration:none;color:var(--ink);position:relative;padding:13px 16px;gap:3px 10px;font-size:16px;font-weight:650;line-height:1.38;touch-action:pan-y pinch-zoom;user-select:none;-webkit-user-drag:none;cursor:pointer;box-shadow:none;border-radius:0;min-width:0}
+#chipBody .holdingRows .positionLink:active{background:var(--well)}
+#chipBody .holdingRows .positionLink+.positionLink{border-top:1px solid var(--rule)}
+.positionLink>span:first-child{overflow-wrap:anywhere}
+#chipBody .fundStudy .positionLink b{font-size:15px}
+#chipBody .fundStudy .positionLink span:first-child small{margin:4px 0 0}
+#chipBody .fundStudy .holdingRows .positionLink>span:first-child{min-width:0}
+#chipBody .positionLink>span:nth-child(2){font-variant-numeric:tabular-nums}
+#chipBody .positionLink small{display:block;font-weight:450;line-height:1.4;color:var(--dim);font-variant-numeric:tabular-nums}
+#chipBody .positionLink>small{margin:0;font-size:12px;line-height:1.4}
+.positionLink .weightMeter{position:relative;display:block;grid-column:1/-1;height:5px;background:var(--well);box-shadow:inset 0 1px 2px rgb(var(--tone-shade)/.24);border-radius:5px;margin:5px 1px 4px}
+.weightMeter:before,.weightMeter:after{content:'';position:absolute;inset:0;background:var(--copper);border-radius:5px;transform-origin:left;transform:scaleX(var(--now))}
+.weightMeter:after{inset:-2px auto -2px calc(var(--was)*100% - 1px);width:2px;transform:none;background:var(--ink);box-shadow:0 0 0 1px var(--paper)}
+.fundPager{float:right;font-size:13px;font-variant-numeric:tabular-nums;color:var(--dim);line-height:44px}
+.fundStudy input[type=range]{display:block;width:calc(100% - 66px);height:44px;margin:0;accent-color:var(--copper)}
+.fundStudy .holdingSource{clear:both;padding-top:8px;display:block}
+@media(max-width:600px){#chipDetail:has(.fundStudy){height:94dvh}}
+#navRanks>.switch{margin:12px 0}
+#navRanks .fundPage>small{display:block;margin:4px 6px}
+#chipBody .fundStudy .holdingFoot button,#navRanks .historyLink{min-height:44px}
+#chipBody .fundStudy .holdingFoot small{flex-basis:100%;color:var(--dim)}
+#chipBody .archiveRows .row,#chipBody .study a.row{color:var(--ink);text-decoration:none;touch-action:pan-y pinch-zoom;-webkit-user-drag:none}
+#chipBody .archiveRows .row:active,#chipBody .study a.row:active{background:var(--well)}
+#chipBody .archiveRows .row small{display:block}
+#chipBody .study .archiveGroup{display:flex;gap:6px 14px;flex-wrap:wrap}
+.archiveGroup a{color:var(--copper);line-height:44px}
+#chipBody .archiveRows + .fundPager{float:none;text-align:right}
+@media(max-width:365px){#chipBody .holdingRows .positionLink{padding:12px 10px;font-size:14px}#navRanks .fundPage .fundBoard{padding-inline:6px}#ideas #navRanks .switch button{font-size:12px}}

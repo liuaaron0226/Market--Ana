@@ -60,6 +60,19 @@
     }
     return {ma:selected(data?.ma,averages,[5,20,60]),panes:selected(data?.panes,Object.keys(studies),['volume'],3),reduce:data?.reduce===true};
   }
+  const dayInk={up:'#b23d36',down:'#116657',flat:'#8397ac',muted:'#47647c',badge:'#244967',badgeText:'#fff',grid:'#728da9',
+    ma:{5:'#2c6098',10:'#805398',20:'#96642b',60:'#707c91',120:'#167570',240:'#96536b'}};
+  const nightInk={paper:'#15151b',up:'#ff8680',down:'#58d6af',flat:'#8591a5',muted:'#b6c5d6',badge:'#b9d6ef',badgeText:'#152638',grid:'#70869a',
+    ma:{5:'#8bbef0',10:'#c2a4eb',20:'#e3b275',60:'#a0afc2',120:'#76caca',240:'#efa1b4'}};
+  window.researchInk={
+    get colors(){return document.documentElement.dataset.theme==='dark'?nightInk:dayInk;},
+    volumeWidth:step=>Math.min(3.25,Math.max(1,step*.42)),
+    candle(step,open,close,locked,height){
+      const width=Math.max(1,Math.min(14,step*.54));
+      const hollow=!locked&&close>open&&height>3&&width>=2.5;
+      return {width,hollow,stroke:hollow?Math.min(1.36,width*.3):0};
+    }
+  };
   const chart=chartPreferences();
   const sound=document.getElementById('sound'),soundKey='market-v2-sound';
   let audio,soundOn=false,lastTap=-Infinity;
