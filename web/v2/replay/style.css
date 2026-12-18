@@ -1777,6 +1777,18 @@ body:has(#book[open]) #replayBar{visibility:hidden}
 }
 #book .plotCommands{min-height:var(--command);position:relative;z-index:6}
 #book #osc{isolation:isolate}
+#book .ticker{align-items:center;gap:6px}
+#book #stockMinutes{position:relative;padding:4px 14px;min-height:28px;font-size:13px;line-height:20px;border-radius:16px;white-space:nowrap}
+#book #stockMinutes:before{content:'';position:absolute;inset:-7px 0}
+#book.techOpen:not(.focused) #page{padding:15px clamp(10px,3.6vw,22px) 13px}
+#book.techOpen:not(.focused) .workbench{padding:12px clamp(9px,3vw,18px) 11px}
+#book .workbench .kc-study-head{top:3px;left:10px}
+#book .workbench .kc-study-pane{margin-top:5px}
+#book .workbench #prices,#book .workbench #refLegend{padding-inline:8px;line-height:1.6}
+#book .workbench #studyMenu:not([hidden]){padding:5px 6px;grid-template-columns:1.24fr 1fr 1fr 1.25fr .8fr .8fr}
+#book .workbench #studyMenu button{padding:0 2px;white-space:nowrap}
+#book #studyScroll .studyCard{padding:clamp(15px,4vw,22px);overflow-wrap:anywhere}
+@media(max-width:355px){#book #stockMinutes{font-size:12px;padding-inline:9px}#book .ticker{font-size:11px}}
 #book .chartToolbar{grid-template-columns:repeat(3,1fr) .95fr 1.36fr 1.3fr;gap:2px;align-items:stretch}
 #book .workbench .chartToolbar button{grid-column:auto;display:flex;gap:4px;align-items:center;justify-content:center;min-height:0;border-radius:20px}
 #book .chartToolbar #toolsButton::after{content:'';width:5px;height:5px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-1px) rotate(45deg)}

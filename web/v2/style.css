@@ -110,11 +110,11 @@ footer{justify-content:center;margin-block:24px}.portfolio{max-width:780px;margi
   .switch[data-track]::before,nav[data-track]::before{transition:transform .4s var(--settle)}
   button,summary,nav a{transition:transform .23s var(--lift),color .18s ease,box-shadow .22s ease}
   button:active,summary:active,nav a:active{transform:scale(.96);transition-duration:75ms}
-  .sheet{animation:surface .48s var(--lift) both;transform-origin:50% 18%}
-  .overview>section,.portfolio>.switch{animation:surfaceContent .44s .06s var(--settle) both}
-  #panel>*,#picks>.switch+div,#navRanks>.switch+div{animation:surfaceContent .32s var(--settle) backwards}
-  .trend{animation:reveal .58s var(--settle) backwards}
-  @keyframes surface{from{transform:scale(.965) translateY(14px);box-shadow:0 0 0 transparent;border-radius:48px}}
+  .sheet{animation:surface .26s var(--lift) backwards;transform-origin:50% 18%}
+  #panel>*,#picks>.switch+div,#navRanks>.switch+div{animation:surfaceContent .2s var(--settle) backwards}
+  .trend{animation:reveal .34s var(--settle) backwards}
+  body:has(.tracking) :is(.sheet,#panel>*,#picks>.switch+div,#navRanks>.switch+div,.trend){animation-delay:-1s}
+  @keyframes surface{from{transform:translateY(9px) scale(.988);opacity:.78}}
   @keyframes surfaceContent{from{transform:translateY(8px);opacity:0}}
   @keyframes reveal{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0)}}
 }
@@ -215,6 +215,30 @@ footer{justify-content:center;margin-block:24px}.portfolio{max-width:780px;margi
 @media(max-width:365px){#navRanks .fundBoard .row,#chipBody .fundHistory button.row{padding:11px 9px;gap:6px}#signals .volumeQuote small{font-size:11px}}
 
 .activeMonth{font:550 12px var(--sans);margin-left:9px;white-space:nowrap;letter-spacing:0}
+#settings .sheet:has(#palettes){position:relative;isolation:isolate}
+.paletteWash{position:absolute;inset:0;z-index:-1;pointer-events:none;border-radius:inherit}
+.positionEntry{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px;padding:7px 0;border-bottom:1px solid var(--rule)}
+.positionEntry .row{min-width:0;grid-template-columns:minmax(0,1fr) minmax(72px,36%);border:0;gap:8px;line-height:1.55}
+.positionEntry .row>*{min-width:0;overflow-wrap:anywhere}
+.positionEntry .row small{margin-top:4px;line-height:1.45}
+.positionEntry button{padding:8px 10px;min-height:42px;font-size:13px}
+.positionTotals{display:flex;flex-wrap:wrap;gap:14px;justify-content:space-between;margin:20px 0 8px;padding:17px;border-radius:20px;box-shadow:var(--hollow);font-size:13px;color:var(--dim)}
+.positionTotals b{display:block;margin-top:5px;font:650 17px var(--num);font-variant-numeric:tabular-nums;color:var(--ink)}
+#positionEditor{width:min(94vw,430px);max-height:88dvh;padding:22px;border:none;border-radius:28px;background:var(--paper);color:var(--ink);margin:auto;overflow:auto;overscroll-behavior:contain}
+#positionEditor::backdrop{background:#15231e63}
+#positionEditor :is(fieldset,label){display:grid;gap:10px;min-width:0;border:none;padding:0;margin:14px 0;font-size:14px}
+#positionEditor fieldset{gap:0}
+#positionEditor :is(input,select,textarea),.study>select{box-sizing:border-box;width:100%;min-width:0;color:var(--ink);font:inherit;font-size:16px;background:var(--well);box-shadow:var(--hollow);border:0;border-radius:16px;padding:13px 16px}
+#positionEditor select,.study>select{appearance:none;-webkit-appearance:none;padding-right:34px;background-image:linear-gradient(45deg,transparent 50%,var(--dim) 50%),linear-gradient(135deg,var(--dim) 50%,transparent 50%);background-size:5px 5px;background-repeat:no-repeat;background-position:right 19px center,right 14px center}
+#positionResults{display:grid;gap:12px}
+#positionResults button{text-align:left;min-height:44px;padding-inline:16px}
+#positionForm{margin-top:16px}
+#positionForm [type=submit]{background:var(--active);color:var(--key-ink);margin-left:auto;min-width:100px}
+#positionError:not(:empty){color:var(--copper);margin:16px 0 0}
+.study .rankPosition button{min-width:0;max-width:42px;flex:1;min-height:40px}
+.study .rankPosition button::before{width:min(14px,55%)}
+.study .row{gap:12px;line-height:1.55}
+.study h4{margin:16px 0 4px}.study h4+p{margin:4px 0 14px;line-height:1.6}
 
 @media(max-width:959px) and (max-height:710px){
   body[data-section=atlas] header{padding:0}

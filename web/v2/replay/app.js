@@ -7,6 +7,7 @@ async function readPrivate(url) {
   return response.json();
 }
 const embedded=!!document.getElementById('atlas');
+const accountStock=!embedded&&/^\/v2\/stock(?:\.html)?$/.test(location.pathname);
 if(embedded){window.mountResearchAtlas=mount;return;}
 if(location.pathname.startsWith('/v2/replay/')&&new URLSearchParams(location.search).get('research')!=='1'){
   const destination={'#watch':'portfolio','#market':'market','#today':'market','#ideas':'ideas','#funds':'ideas'}[location.hash]||'atlas';
@@ -15,9 +16,10 @@ if(location.pathname.startsWith('/v2/replay/')&&new URLSearchParams(location.sea
 await mount();
 async function mount(host){
 try {
-  const [release,overview]=await Promise.all([readPrivate('/api/research-desk/daily'),readPrivate('/api/market/overview')]);
+  const [release,overview,pack]=await Promise.all([
+    readPrivate('/api/research-desk/daily'),readPrivate('/api/market/overview'),readPrivate('/api/research-desk/replay')
+  ]);
   if(!window.researchPeriod.isCurrent(release.day))throw new Error('month');
-  const pack=await readPrivate('/api/research-desk/replay');
   if(pack.schema!=='research-replay/v1')throw new Error();
   applyCurrentMonth(pack,release,overview);
   if(host)return boot(pack,host.shadowRoot,host);
@@ -410,7 +412,7 @@ function tileShadow(x, y, w, h, color) {
 }
 
 let running = false, lastT = 0;
-function kick() { if (!running) { running = true; lastT = performance.now(); requestAnimationFrame(frame); } }
+function kick() { if (!accountStock && !running) { running = true; lastT = performance.now(); requestAnimationFrame(frame); } }
 function frame(now) {
   if(embedded&&themeRoot.hidden){running=false;return;}
   const dt = Math.min(48, now - lastT); lastT = now;
@@ -1890,7 +1892,25 @@ function paintFollow(b,code){
   b.setAttribute('aria-label',`${hint} · ${STK.tw[code].name}`);
   if(held)b.removeAttribute('aria-pressed');else b.setAttribute('aria-pressed',String(tracking.has(code)));
 }
-function refreshWatch(){paintFollow($('#follow'),stock);}
+if(accountStock){
+  $('#stockMinutes').hidden=false;
+  $('#stockMinutes').onclick=()=>window.openQuotes({code:stock,name:STK.tw[stock].name,bars:BOOK[stock].candles});
+}
+let watchRequest=0;
+async function refreshWatch(){
+  const button=$('#follow');
+  if(!accountStock){paintFollow(button,stock);return;}
+  const code=stock,id=++watchRequest;
+  button.disabled=true;button.textContent='確認自選…';
+  try{
+    const {items}=await readPrivate('/api/watchlist');
+    if(id!==watchRequest||stock!==code)return;
+    const saved=items.some(item=>item.code===code);
+    button.textContent=saved?'已自選':'加入自選';button.disabled=saved;
+  }catch{
+    if(id===watchRequest) {button.textContent='重查自選';button.disabled=false;}
+  }
+}
 function toggleFollow(code){
   const item=tracking.get(code);
   if(item?.held)return;
@@ -1906,7 +1926,22 @@ function toggleFollow(code){
   if(card)paintFollow(card,code);
   if(route==='watch')drawDesk();
 }
-$('#follow').onclick=()=>toggleFollow(stock);
+$('#follow').onclick=async()=>{
+  if(!accountStock)return toggleFollow(stock);
+  const button=$('#follow'),code=stock;
+  if(button.disabled)return;
+  if(button.textContent==='重查自選')return refreshWatch();
+  const id=++watchRequest;
+  button.disabled=true;button.textContent='儲存中…';
+  try{
+    const response=await fetch('/api/watchlist',{method:'POST',credentials:'same-origin',cache:'no-store',redirect:'error',
+      headers:{'content-type':'application/json'},body:JSON.stringify({code})});
+    if(!response.ok||(await response.json()).code!==code)throw new Error();
+    if(id===watchRequest)refreshWatch();
+  }catch{
+    if(id===watchRequest){button.textContent='重查自選';button.disabled=false;}
+  }
+};
 
 function rankedChoices(eligible,pending=[]){
   const list=eligible.slice(0,5);
@@ -2681,11 +2716,21 @@ const shown=[...window.researchChart.panes];
 let paneHeight=72;
 function fitPlots(){
   if(!chartPanel.isConnected || !chartPanel.clientHeight)return;
-  const available=chartPanel.clientHeight-inside('.plotCommands').offsetHeight-inside('#plotTools').offsetHeight-inside('#prices').offsetHeight-inside('#refLegend').offsetHeight-48;
+  const available=chartPanel.clientHeight-inside('.plotCommands').offsetHeight-inside('#plotTools').offsetHeight-inside('#prices').offsetHeight-inside('#refLegend').offsetHeight-48-5*shown.length;
   paneHeight=clamp(Math.floor(available/(shown.length+4.6)),38,74);
   chartPanel.style.setProperty('--sub-h',paneHeight+'px');
 }
-new ResizeObserver(()=>{if(kplot && chartPanel.isConnected){fitPlots();kplot.draw();}}).observe(chartPanel);
+let plotFrame;
+new ResizeObserver(()=>{
+  if(!kplot||!chartPanel.isConnected||plotFrame)return;
+  plotFrame=requestAnimationFrame(()=>{
+    plotFrame=null;
+    if(!chartPanel.isConnected)return;
+    const previous=paneHeight;
+    fitPlots();
+    if(paneHeight!==previous)kplot.draw();
+  });
+}).observe(chartPanel);
 function configurePanes(s){
   const pane=k=>s.institutionalPanes[k]?.pane||s[k+'Pane'];
   const keys=new Map([...s.switcher.querySelectorAll('[data-study]')].map(b=>[b.dataset.study,b]));
@@ -3593,16 +3638,22 @@ const marketDesk=(()=>{
   queueMicrotask(()=>{
     if(embedded)return;
     const code=new URLSearchParams(location.search).get('code');
-    if (/^\/v2\/stock(?:\.html)?$/.test(location.pathname)) {
+    if(accountStock){
       const from=['#ideas','#portfolio','#market','#atlas'].includes(location.hash)?location.hash:'#market';
       const back=$('#replayBar a');back.href='/v2/'+from;
-      changeRoute('atlas');
+      S.mi=N-1;
       let dialog=book;
       if(code && Object.hasOwn(BOOK,code)) showBook(code,sectorOf(code));
       else {
         dialog=pulse;
         if(code && Object.hasOwn(FOCUS.stocks,code)) focus.company(code);
         else openDetail('個股研究',empty('這檔股票尚未收錄在本期研究資料中。'));
+        if(/^\d{4,6}[A-Z]?$/.test(code)){
+          const minutes=document.createElement('button');
+          minutes.className='key';minutes.dataset.minutes='';minutes.textContent=`${code} 分時`;
+          minutes.onclick=e=>{e.stopPropagation();window.openQuotes({code,name:code});};
+          body.prepend(minutes);
+        }
       }
       dialog.addEventListener('close',()=>location.replace(back.href),{once:true});
       return;
@@ -3619,7 +3670,12 @@ const marketDesk=(()=>{
 })();
 
 for(const range of scope.querySelectorAll('.atlasRange'))range.textContent=MONTHS[0]+' — '+PACK.market[MONTHS[N-1]].end;
-readTheme(); mountDetail(); layout(); updateWave();
+readTheme();
+if(accountStock){
+  $('.app').hidden=true;routes.hidden=true;sheet.hidden=true;
+  return;
+}
+mountDetail(); layout(); updateWave();
 bootAt = performance.now() + 140;
 new ResizeObserver(resize).observe(view);
 window.addEventListener('resize', () => { layout(); });

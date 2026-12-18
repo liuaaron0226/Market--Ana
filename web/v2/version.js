@@ -24,6 +24,16 @@
     button.type='button';button.value=id;button.textContent=tone.label;
     button.style.setProperty('--sample',tone.tip);button.style.setProperty('--sample-base',tone.base);
     button.onclick=()=>{
+      if(!quiet.matches&&!chart.reduce&&button.getAttribute('aria-pressed')!=='true'){
+        const panel=picker.closest('.sheet'),box=panel.getBoundingClientRect(),key=button.getBoundingClientRect();
+        const origin=`${key.left+key.width/2-box.left}px ${key.top+key.height/2-box.top}px`;
+        const wash=document.createElement('span');wash.className='paletteWash';wash.style.background=tone.surface;
+        panel.append(wash);
+        const wave=wash.animate([{clipPath:`circle(0px at ${origin})`,opacity:.75},
+          {clipPath:`circle(${Math.hypot(box.width,box.height)}px at ${origin})`,opacity:0}],
+          {duration:380,easing:'cubic-bezier(.18,.78,.28,1)'});
+        wave.onfinish=wave.oncancel=()=>wash.remove();
+      }
       applyPalette(id);
       const status=document.getElementById('paletteStatus');
       try{localStorage.setItem(paletteKey,id);status.textContent='';}
@@ -51,6 +61,40 @@
     return {ma:selected(data?.ma,averages,[5,20,60]),panes:selected(data?.panes,Object.keys(studies),['volume'],3),reduce:data?.reduce===true};
   }
   const chart=chartPreferences();
+  const sound=document.getElementById('sound'),soundKey='market-v2-sound';
+  let audio,soundOn=false,lastTap=-Infinity;
+  try{soundOn=localStorage.getItem(soundKey)==='on';}catch{}
+  async function tick(accent){
+    if(!soundOn||document.hidden||performance.now()-lastTap<80)return;
+    lastTap=performance.now();
+    try{
+      audio ||= new AudioContext();
+      if(audio.state!=='running')await audio.resume();
+      if(!soundOn||document.hidden)return;
+      const at=audio.currentTime,tone=audio.createOscillator(),gain=audio.createGain();
+      tone.frequency.setValueAtTime(accent?740:490,at);
+      tone.frequency.exponentialRampToValueAtTime(accent?490:315,at+.052);
+      gain.gain.setValueAtTime(.0001,at);
+      gain.gain.exponentialRampToValueAtTime(.036,at+.004);
+      gain.gain.exponentialRampToValueAtTime(.0001,at+.06);
+      tone.connect(gain).connect(audio.destination);tone.start(at);tone.stop(at+.065);
+    }catch{if(sound)document.getElementById('soundStatus').textContent='此裝置暫時無法播放音效。';}
+  }
+  if(typeof window.AudioContext!=='function'){
+    soundOn=false;
+    if(sound){sound.disabled=true;document.getElementById('soundStatus').textContent='此瀏覽器不支援操作音效。';}
+  }else if(sound){
+    sound.checked=soundOn;
+    sound.onchange=()=>{
+      soundOn=sound.checked;const note=document.getElementById('soundStatus');note.textContent='';
+      try{localStorage.setItem(soundKey,soundOn?'on':'off');}catch{note.textContent='音效設定僅套用於本頁。';}
+      if(soundOn)tick(true);else audio?.suspend().catch(()=>{});
+    };
+  }
+  document.addEventListener('click',e=>{
+    if(e.isTrusted&&e.composedPath()[0]?.closest?.('button:enabled,summary'))tick(false);
+  },true);
+  window.addEventListener('pagehide',()=>{audio?.close().catch(()=>{});audio=null;});
   const motion=document.getElementById('motion');
   const applyMotion=()=>document.documentElement.dataset.motion=chart.reduce?'reduce':'system';
   applyMotion();
@@ -162,6 +206,7 @@
   function finish(e) {
     if (!sweep || e.pointerId!==sweep.id) return;
     const s=sweep;sweep=null;blockClick=true;
+    if(e.isTrusted&&e.type==='pointerup')tick(true);
     if (!s.rail) return;
     s.rail.classList.remove('tracking');
     for (const b of s.rail.children) b.classList.remove('aimed');

@@ -8,6 +8,10 @@
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="stock.css">
   <script src="version.js" defer></script>
+  <link rel="stylesheet" href="/time-share.css">
+  <link rel="stylesheet" href="/v2/quotes.css">
+  <script src="/v2/positions.js" defer></script>
+  <script src="/v2/quotes.js" defer></script>
   <script src="app.js" defer></script>
 </head>
 <body>
@@ -32,6 +36,8 @@
           <div id="palettes" role="group" aria-labelledby="paletteTitle"></div>
           <small id="paletteStatus" role="status"></small>
           <label class="settingRow">減少動態效果<input id="motion" type="checkbox"></label>
+          <label class="settingRow">操作音效<input id="sound" type="checkbox"></label>
+          <small id="soundStatus" role="status"></small>
         </section>
         <section class="sheet">
           <h2>個股技術圖</h2>
@@ -65,6 +71,7 @@
             <div class="line"><h2>加權指數</h2><small id="asOf"></small></div>
             <div class="line indexQuote"><strong id="close"></strong><b id="delta"></b></div>
             <div id="dailyRange" hidden></div>
+            <button id="openMarkets" aria-haspopup="dialog">分時與 K 線 · 台股／美股／日韓 ›</button>
           </div>
           <div class="switch" aria-label="大盤解讀"><button data-lens="price" aria-pressed="true">技術面</button><button data-lens="flow" aria-pressed="false">資金</button><button data-lens="brief" aria-pressed="false">盤勢解讀</button><button data-lens="news" aria-pressed="false">消息</button></div>
           <div id="panel"></div>
@@ -74,13 +81,33 @@
     </section>
     <section id="ideas" hidden>
       <div class="sheet overview">
-        <section><div class="line"><h2>五策略選股</h2><small id="ideaDay"></small></div><div id="picks"></div><button class="historyLink" data-study="stock" aria-haspopup="dialog">本月走勢 ›</button></section>
-        <section class="side"><div class="line"><h2>主動 ETF 前五</h2><button class="historyLink" data-study="funds" aria-haspopup="dialog">歷史研究 ›</button></div><div id="navRanks"></div></section>
+        <section><div class="line"><h2>五策略選股</h2><small>收盤篩選 <time id="ideaDay"></time></small></div><div id="picks"></div><button class="historyLink" data-study="stock" aria-haspopup="dialog">本月走勢 ›</button></section>
+        <section class="side"><div class="line"><h2>主動 ETF 前五</h2><button class="historyLink" data-study="funds" aria-haspopup="dialog">歷史研究 ›</button></div><div id="navRanks"></div><button class="historyLink" data-study="changes" aria-haspopup="dialog">持股變化 ›</button></section>
       </div>
     </section>
     <section id="portfolio" hidden>
-      <div class="sheet portfolio"><div class="line"><h2>帳戶清單</h2><a href="/portfolio.html">管理清單 ›</a></div>
+      <div class="sheet portfolio"><div class="line"><h2>帳戶清單</h2><button id="newPosition" disabled>新增</button></div>
         <div class="switch"><button data-list="holdings" aria-pressed="true">我的持股</button><button data-list="watchlist" aria-pressed="false">自選觀察</button></div><div id="positions"></div>
+        <a class="settingRow" href="/portfolio.html">經典版進階管理 <span>›</span></a>
+        <dialog id="positionEditor" aria-labelledby="editorTitle">
+          <div class="line"><h2 id="editorTitle"></h2><button type="button" aria-label="關閉編輯" id="closeEditor">×</button></div>
+          <label id="positionSearch">股票、ETF 或基金<input id="positionQuery" type="search" placeholder="代號或名稱" autocomplete="off"></label>
+          <div id="positionResults"></div>
+          <form id="positionForm" hidden autocomplete="off">
+            <strong id="positionName"></strong>
+            <fieldset id="holdingFields">
+              <label><span id="quantityTitle"></span><input name="shares" required type="number" inputmode="decimal"></label>
+              <label><span id="costTitle"></span><input name="cost" required type="number" inputmode="decimal" step="any"></label>
+              <label>備註<textarea name="note" rows="2" maxlength="200"></textarea></label>
+            </fieldset>
+            <fieldset id="watchFields">
+              <label>分組<input name="group" maxlength="12" placeholder="未分組"></label>
+              <label>觀察期間<select name="horizon"><option value="none">未指定</option><option value="short">短期</option><option value="long">長期</option></select></label>
+            </fieldset>
+            <div class="line"><button type="button" id="removePosition">移除</button><button type="submit">儲存</button></div>
+          </form>
+          <p id="positionError" role="status"></p>
+        </dialog>
       </div>
     </section>
     <dialog id="chipDetail" aria-labelledby="chipTitle">

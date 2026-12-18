@@ -79,6 +79,7 @@ export const WEB_FILES = [
   "chain-map.html", "chain-map.css", "chain-map.js",
   "v2/index.html", "v2/version.js", "v2/app.js", "v2/style.css", "v2/stock.css",
   "v2/replay/index.html", "v2/replay/app.js", "v2/replay/style.css",
+  "v2/positions.js", "v2/quotes.js", "v2/quotes.css",
   "chain-roster.html", "chain-roster.css", "chain-roster.js",
 ];
 export const RETIRED = ["analysis-data.js", "chips-data.js", "dashboard-data.js", "detail-data.js", "plain-data.js", "market-data-local.js"];

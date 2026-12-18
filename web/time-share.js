@@ -227,11 +227,26 @@
         [px - tw / 2, py - v * 13], [px + 8, py - v * 13], [px - 8 - tw, py - v * 13]];
       // 貼著價格籤（點就在籤旁邊）的話，往籤的右邊讓；離得遠的籤不拿來當退路，免得價位跑離那一點
       taken.filter(t => px - t[2] < 40 && px >= t[0]).forEach(t => { tries.push([t[2] + 6, py], [t[2] + 6, py - v * 6], [t[2] + 6, cy]); });
-      const pick = tries.find(([lx, ly]) => !hits([lx, ly - th / 2, lx + tw, ly + th / 2])) || tries[0];
-      pick[0] = Math.max(0, Math.min(pick[0], W - tw));   // 找不到空位時至少不超出圖的左右邊（最高點在最後一根時）
       const g = svgEl('g', { class: `ts-mark ts-mark-${kind}` });
-      g.append(svgEl('circle', { cx: px, cy: py, r: 2.6 }), svgEl('text', { x: pick[0], y: pick[1] + 3.8 }, label));
+      g.append(svgEl('circle', { cx: px, cy: py, r: 2.6 }));
       svg.append(g);
+      let pick;
+      if (model.insetLabels) {
+        // 窄面板邊緣預留描邊；若周圍全被佔用，保留極值點和表頭的高低數字。
+        for (const dy of [16, 23, 32]) {
+          for (const side of [v, -v]) {
+            for (const dx of [0, -20, 20, -42, 42]) {
+              tries.push([Math.max(5, Math.min(px - tw / 2 + dx, W - tw - 5)), py + side * dy]);
+            }
+          }
+        }
+        pick = tries.find(([lx, ly]) => !hits([lx - 4, ly - 10, lx + tw + 4, ly + 10]));
+        if (!pick) return;
+      } else {
+        pick = tries.find(([lx, ly]) => !hits([lx, ly - th / 2, lx + tw, ly + th / 2])) || tries[0];
+        pick[0] = Math.max(0, Math.min(pick[0], W - tw));
+      }
+      g.append(svgEl('text', { x: pick[0], y: pick[1] + 3.8 }, label));
       taken.push([pick[0], pick[1] - th / 2, pick[0] + tw, pick[1] + th / 2]);
     };
     mark(day.high, 'hi');

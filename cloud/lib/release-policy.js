@@ -194,16 +194,16 @@ export function liveChartsVisible(env, isOwner) {
   return Boolean(isOwner) || env?.MARKET_ANA_LIVE_QUOTES !== "owner";
 }
 
-// env 沒給時，事實區塊與五塊對其他人一律是關（寧可少給，不可多給）。
-// V2 is owner-only during parallel validation. No public rollout mode yet.
+// gate 在套用功能開關前已核對登入及即時核准狀態；不沿用其他功能的 all。
 export function researchDeskVisible(env, isOwner) {
-  return isOwner === true && env?.MARKET_ANA_RESEARCH_V2 === 'owner';
+  const mode = env?.MARKET_ANA_RESEARCH_V2;
+  return mode === 'approved' || (isOwner === true && mode === 'owner');
 }
 
 export function policyForViewer(policy, isOwner, env = {}) {
   if (isOwner) return policy;
   const features = { ...policy.features };
-  delete features.research_desk_v2;
+  if (!researchDeskVisible(env, false)) delete features.research_desk_v2;
   for (const name of HIDDEN_FROM_OTHERS) features[name] = false;
   features.stock_facts_v1 = stockFactsVisible(env, false);
   features.stock_signals_v1 = stockSignalsVisible(env, false);

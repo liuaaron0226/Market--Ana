@@ -1101,6 +1101,11 @@ export async function handle(request, env, next, deps = defaultDeps) {
       return await cacheHashedAsset(request, await next());
     }
 
+    const status = isOwner ? 'approved' : await statusOf(DB, email);
+    if (status !== 'approved') {
+      if (isPagePath(path)) return new Response(null, { status: 302, headers: { location: '/apply/', 'cache-control': 'no-store' } });
+      return fail(403, '帳號尚未核准或已停用');
+    }
     if (path === '/' && request.method === 'GET' && !new URL(request.url).search && researchDeskVisible(env, isOwner)
         && /(?:^|;\s*)market-entry=v2(?:;|$)/.test(request.headers.get('cookie') || '')) {
       return new Response(null, { status: 302, headers: { location: '/v2/', 'cache-control': 'private, no-store' } });
@@ -1113,7 +1118,7 @@ export async function handle(request, env, next, deps = defaultDeps) {
       return fail(404, '找不到');
     }
     const researchPath = /^\/(?:v2|api\/research-desk)(?:[/.]|$)/i.test(assetPath);
-    if (isOwner && researchPath) {
+    if (researchPath) {
       if (assetPath !== path) return fail(404, '找不到');
       if (!researchDeskVisible(env, isOwner)) return fail(404, "找不到");
       if (request.method !== "GET" && request.method !== "HEAD") return fail(405, "方法不允許");
@@ -1185,14 +1190,9 @@ export async function handle(request, env, next, deps = defaultDeps) {
       return await cacheHashedAsset(request, await next());
     }
 
-    const status = await statusOf(DB, email);
-    if (status !== "approved") {
-      if (isPagePath(path)) return new Response(null, { status: 302, headers: { location: "/apply/", "cache-control": "no-store" } });
-      return fail(403, "帳號尚未核准或已停用");
-    }
     const closed = friendAiClosed();
     if (closed) return closed;
-    if (researchPath || rosterPage || rosterApi) return fail(404, "找不到");
+    if (rosterPage || rosterApi) return fail(404, "找不到");
     if (isAdmin) return fail(403, "沒有管理權限");
     if (path === "/api/me") return json(200, { email, status, owner: false, logout_url: logoutUrl(env) });
     if (path === GEMINI_USAGE_PATH) return await handleGeminiUsageApi(request, env, deps, { isOwner: false });

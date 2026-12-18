@@ -411,8 +411,16 @@
   }
   const {taipeiDay,isCurrent}=window.researchPeriod;
   const monthNow=()=>taipeiDay().slice(0,7);
+  let overviewRead,overviewUntil=0;
+  function resetOverview(){overviewRead=null;overviewUntil=0;}
   async function marketSource() {
-    const published=await read('/api/market/overview');
+    if(!overviewRead||performance.now()>=overviewUntil){
+      overviewUntil=performance.now()+30000;
+      const request=read('/api/market/overview');
+      overviewRead=request;
+      request.catch(()=>{if(overviewRead===request)resetOverview();});
+    }
+    const published=await overviewRead;
     if(!isCurrent(published.analysis?.meta?.cutoff_date))throw new Error('outside-month');
     return published;
   }
@@ -425,7 +433,10 @@
         start+=step*5;items.forEach((link,i)=>link.hidden=i<start||i>=start+5);
         for(const [i,b] of [...pager.children].entries()) b.setAttribute('aria-pressed',String(i===start/5));
       }
-      for(const i of [0,1]){const b=el('button');b.setAttribute('aria-label',`第 ${i+1} 頁`);b.onclick=()=>page(i-start/5);pager.append(b);}
+      for(let i=0;i<Math.ceil(items.length/5);i++){
+        const b=el('button');b.setAttribute('aria-label',`第 ${i+1} 頁`);
+        b.onclick=()=>page(i-start/5);pager.append(b);
+      }
       window.researchSwipe(cards,page);page(0);
     }
   }
@@ -659,6 +670,7 @@
     $('close').textContent=num(last);$('delta').textContent=pct(delta);$('delta').dataset.sign=sign(delta);
     model.headline=!ma20?'均線資料未齊':last<ma5&&ma5<ma20?(delta>0?'反彈仍在雙線下，止跌待確認':'收在雙線下，短線偏弱'):last>ma5&&ma5>ma20?'站上雙線，觀察買盤能否延續':'均線交錯，留意區間突破';
     indexRange(payload.analysis.daily.find(r=>r.date===cutoff && r.close===last));
+    $('openMarkets').onclick=()=>window.openQuotes({daily:payload.analysis.daily});
     signalRows(model);$('market').hidden=false;status('');
     showLens(lens);
   }
@@ -680,7 +692,7 @@
   const stockHistory=document.querySelector('[data-study=stock]');
   function showPicks(data) {
     selectedPeriod=data.period;
-    const titles={day:'弱市開盤突破 · 僅盤前觀察',swing:'回測後轉強 · 4～5 日',short:'順勢波段 · 2～4 週',
+    const titles={day:'弱市突破 · 下一交易日盤前觀察',swing:'回測後轉強 · 4～5 日',short:'順勢波段 · 2～4 週',
       mid:'成長與籌碼 · 1～6 個月',long:'現金流與估值 · 1 年以上'};
     tabs($('picks'),'kind',{day:'當沖',swing:'極短線',short:'短期',mid:'中期',long:'長期'},'mid',(body,key)=>{
       const group=data.groups[key],items=group?.items;
@@ -758,6 +770,46 @@
     }
     body.append(rows);
   }
+  function fundChanges(box,focus){
+    const cutoff=$('ideaDay').textContent;
+    if(!isCurrent(cutoff)||!monthlyRanking({FOCUS:focus})||!navAvailableAt(focus.nav,cutoff,focus.checked)){
+      box.textContent='本期沒有可核對的持股揭露。';return;
+    }
+    const select=el('select'),detail=el('div');
+    select.setAttribute('aria-label','選擇主動 ETF');
+    for(const f of focus.nav.funds){
+      if(focus.profiles[f.code]?.day===focus.nav.day)select.add(new Option(`${f.code} ${f.name}`,f.code));
+    }
+    if(!select.length){box.textContent='本期未取得持股。';return;}
+    function rows(items,format){
+      const cards=el('div',null,'flowPages'),pager=el('div',null,'rankPosition');
+      for(const h of items){
+        const row=el('div',null,'row'),name=el('span',h.name),[prev,change,delta]=format(h);
+        name.append(el('small',prev));const value=el('b',change);value.dataset.sign=sign(delta);
+        row.append(name,value);cards.append(row);
+      }
+      detail.append(cards,pager);flowPages(cards,pager);
+    }
+    select.onchange=()=>{
+      const p=focus.profiles[select.value],d=p.daily;
+      detail.replaceChildren();
+      if(date(d?.previous)&&date(d.day)&&d.previous<d.day&&d.day<=cutoff&&isCurrent(d.day)){
+        detail.append(el('h3','股數變化'),el('small',`${d.previous} 至 ${d.day} · 申贖調整估計`));
+        rows(d.moves.filter(r=>Number.isFinite(r.raw)&&Number.isFinite(r.adjusted)),h=>[
+          `原始 ${num(h.raw,0)} 股`,`${num(h.adjusted,0)} 股`,h.adjusted]);
+        detail.append(el('small','調整值不是實際買賣股數。'));
+      }else detail.append(el('small','無兩日完整持股，以下比較月報。'));
+      if(!date(p.previous)||p.previous>=p.day){detail.append(el('p','尚缺可比較的前期月報。'));return;}
+      detail.append(el('h3','前十大持股權重'),el('small',`${p.previous} 至 ${p.day}`));
+      rows(p.moves.filter(r=>[r.prior,r.weight,r.delta].every(Number.isFinite)),h=>[
+        `${num(h.prior)}% → ${num(h.weight)}%`,`${h.delta>0?'+':''}${num(h.delta)} 個百分點`,h.delta]);
+      for(const [label,items] of [['新進前十',p.entered],['跌出前十',p.absent]]){
+        detail.append(el('h4',label),el('p',items.map(h=>h.name).join('、')||'無'));
+      }
+      detail.append(el('small','權重受價格影響，跌出前十不等於清倉。'));
+    };
+    box.replaceChildren(select,detail);select.onchange();
+  }
   function fundStudy(body,focus) {
     if(!monthlyRanking({FOCUS:focus})){body.textContent='本月未取得已核實基金報告。';return;}
     const {nav,profiles}=focus;
@@ -801,7 +853,10 @@
     try {
       const pack=await studyPack();
       if(!box.isConnected||!sheet.open)return;
-      fundStudy(box,pack.FOCUS);
+      if(mode==='changes'){
+        $('chipTitle').textContent='主動 ETF 持股變化';
+        fundChanges(box,pack.FOCUS);
+      }else fundStudy(box,pack.FOCUS);
     } catch (_) {studyData=null;box.textContent='歷史資料暫時無法載入。';}
   }
   document.querySelectorAll('[data-study]').forEach(b=>b.onclick=()=>study(b.dataset.study));
@@ -828,7 +883,10 @@
     $('ideas').hidden=false;stockHistory.hidden=true;selectedStock=null;selectedPeriod=null;
     status('');picks.textContent=ranks.textContent='讀取中…';
     try {
-      const [overview,data]=await Promise.all([read('/api/market/overview'),read('/api/research-desk/daily')]);
+      let [overview,data]=await Promise.all([marketSource(),read('/api/research-desk/daily')]);
+      if(ticket===generation&&overview.analysis.meta.cutoff_date!==data.day){
+        resetOverview();overview=await marketSource();
+      }
       if (ticket!==generation) return;
       const day=date(overview.analysis?.meta?.cutoff_date);
       if (!isCurrent(day) || data.day!==day || data.schema!=='research-daily/v1') throw new Error();
@@ -870,8 +928,30 @@
     const {items}=await read(held?'/api/holdings':'/api/watchlist');
     if (ticket!==generation) return;
     if (!Array.isArray(items)) throw new Error();
+    function edit(item){
+      window.editPosition(list,items,item,()=>{if(ticket===generation)render();});
+    }
+    $('newPosition').textContent=held?'新增庫存':'新增自選';
+    $('newPosition').disabled=false;$('newPosition').onclick=()=>edit(null);
     if (!items.length) box.append(el('p',held?'尚未建立持股。':'尚未加入自選股。'));
+    const usable=r=>isCurrent(r.price_as_of?.slice(0,10))&&!r.price_stale&&r.price_session!=='close_pending'&&
+      [r.latest_price,r.market_value,r.cost_basis,r.unrealized_pnl].every(Number.isFinite);
+    if(held&&items.length){
+      const summary=el('div',null,'positionTotals');
+      const complete=items.every(usable)&&new Set(items.map(r=>r.price_as_of?.slice(0,10))).size===1;
+      if(complete){
+        for(const [key,title] of [['market_value','總市值'],['cost_basis','總成本'],['unrealized_pnl','未實現損益']]){
+          const total=items.reduce((sum,r)=>sum+r[key],0),cell=el('span',title),value=el('b',num(total));
+          if(key==='unrealized_pnl')value.dataset.sign=sign(total);
+          cell.append(value);summary.append(cell);
+        }
+      }else summary.append(el('small','報價未齊或日期不同，暫不合計。'));
+      box.append(summary);
+    }
     for (const item of items) {
+      const entry=el('div',null,'positionEntry'),button=el('button','編輯');
+      button.dataset.editPosition='';button.setAttribute('aria-label','編輯 '+item.name);
+      button.onclick=()=>edit(item);box.append(entry);
       const link=el('a',null,'row'),name=el('span',`${item.name}　${item.code}`);
       if (/^[0-9A-Z]{4,12}$/.test(item.code)) link.href=stockUrl(item.code,'portfolio');
       else link.href='/portfolio.html';
@@ -882,13 +962,16 @@
         detail.textContent=current?pct(item.return_pct):'—';detail.dataset.sign=current?sign(item.return_pct):'';
         const stamp=item.price_stale?'舊報價':item.price_session==='close_pending'?'待收盤確認':'';
         detail.append(el('small',!current||item.latest_price==null?'本月未報價':[stamp,item.price_as_of,num(item.latest_price)].filter(Boolean).join(' ')));
-        link.append(name,detail);box.append(link);
+        if(usable(item))name.append(el('small',`市值 ${num(item.market_value)} · 損益 ${num(item.unrealized_pnl)}`));
+        if(item.note)name.append(el('small',item.note));
+        link.append(name,detail);entry.append(link,button);
       } else {
-        name.append(el('small',item.group||item.market));
+        const term={short:'短期',long:'長期'}[item.horizon];
+        name.append(el('small',[item.group||item.market,term].filter(Boolean).join(' · ')));
         link.className='';link.append(name);
         const row=el('div',null,'row');
         row.append(link,link.hasAttribute('href')&&link.getAttribute('href')!=='/portfolio.html'?quoteButton(item.code):el('small','缺報價'));
-        box.append(row);
+        entry.append(row,button);
       }
     }
     status('');
@@ -980,6 +1063,7 @@
   async function render() {
     if (!enabled) return;
     const section = previewSection || currentSection();
+    if(sheet.open)sheet.close();
     const ticket=++generation;
     model=null;
     if(section!=='atlas'&&!$('atlas').hidden)atlasView?.leave();
@@ -987,6 +1071,7 @@
     $('title').parentNode.hidden=section==='atlas';
     $('refresh').hidden=false;
     document.body.dataset.section=section;
+    $('newPosition').disabled=true;$('newPosition').onclick=null;
     $('positions').replaceChildren();$('panel').replaceChildren();$('ideaDay').textContent='';
     status('讀取中…');
     $('title').textContent=sections[section];
@@ -1008,10 +1093,13 @@
     }
   }
   window.addEventListener('pagehide',()=>{
-    generation++;model=null;$('positions').replaceChildren();$('panel').replaceChildren();
+    generation++;model=null;$('newPosition').disabled=true;$('newPosition').onclick=null;
+    $('positions').replaceChildren();$('panel').replaceChildren();
   });
   window.addEventListener('pageshow',e=>{if(e.persisted)location.reload();});
-  $('refresh').onclick = render;
+  $('refresh').onclick = ()=>{resetOverview();render();};
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)resetOverview();});
+  window.addEventListener('pagehide',resetOverview);
   window.addEventListener('hashchange',render);
   init();
 })();
