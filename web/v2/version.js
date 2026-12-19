@@ -203,7 +203,7 @@
     blockClick=false;
     const rail=e.composedPath()[0].closest?.(rails);
     if (rail?.id==='seg' && e.composedPath()[0].closest('#mode'))return;
-    if (!rail || !e.isPrimary || e.button!==0 || !rail.children.length) return;
+    if (!rail || rail.closest('.deskOptions') || !e.isPrimary || e.button!==0 || !rail.children.length) return;
     const buttons=[...rail.children].filter(b=>!b.matches('.thumb'));
     if (!buttons.every(b=>b.matches('button,a'))) return;
     const bounds=buttons.map(b=>b.getBoundingClientRect().right);
@@ -266,6 +266,73 @@
       }
     };
     root.onclick=e=>{if(dragging && e.detail)e.preventDefault();};
+  };
+  let openChoice;
+  function closeChoice(){
+    if(openChoice?.isConnected)openChoice.hidePopover();
+    openChoice=null;
+  }
+  // WebKit 在選單還沒接到焦點時，Escape 也會關閉外層對話框。
+  document.addEventListener('keydown',e=>{
+    if(e.key!=='Escape'||!document.documentElement.showPopover)return;
+    const menu=document.querySelector('.deskOptions:popover-open');
+    if(!menu)return;
+    e.preventDefault();e.stopPropagation();menu.hidePopover();
+    document.querySelectorAll('.deskChoice').forEach(button=>{
+      if(button.popoverTargetElement===menu)button.focus({preventScroll:true});
+    });
+  },true);
+  window.addEventListener('resize',closeChoice);
+  window.addEventListener('hashchange',closeChoice);
+  window.addEventListener('pagehide',closeChoice);
+  window.deskChoice=function(rail,key,label,{host,multiple=false}={}){
+    if(!rail.showPopover)return null;
+    const trigger=document.createElement('button'),menu=document.createElement('div');
+    trigger.type='button';trigger.dataset.choice=key;trigger.className='deskChoice';
+    menu.className='deskOptions';menu.popover='auto';menu.setAttribute('role','group');menu.setAttribute('aria-label',label);
+    rail.before(menu);menu.append(rail);rail.classList.remove('switch');
+    if(host)host.append(trigger);else menu.before(trigger);
+    trigger.popoverTargetElement=menu;
+    const buttons=()=>[...rail.children].filter(b=>b.matches('button:not([hidden])'));
+    const current=()=>buttons().find(b=>b.getAttribute('aria-pressed')==='true');
+    function sync(){
+      const selected=current();
+      const value=multiple?label:selected?.getAttribute('aria-label')||selected?.textContent||label;
+      if(trigger.textContent!==value){
+        trigger.textContent=value;trigger.setAttribute('aria-label',multiple?label:`${label}：${value}`);
+      }
+    }
+    sync();
+    new MutationObserver(sync).observe(rail,{subtree:true,attributes:true,attributeFilter:['aria-pressed']});
+    trigger.hidden=rail.hidden;
+    new MutationObserver(()=>{trigger.hidden=rail.hidden;}).observe(rail,{attributeFilter:['hidden']});
+    menu.addEventListener('toggle',event=>{
+      const open=event.newState==='open';trigger.setAttribute('aria-expanded',String(open));
+      if(!open){if(openChoice===menu)openChoice=null;return;}
+      openChoice=menu;
+      const rect=trigger.getBoundingClientRect(),w=menu.offsetWidth,h=menu.offsetHeight;
+      menu.style.left=Math.max(10,Math.min(innerWidth-w-10,rect.left+(rect.width-w)/2))+'px';
+      const y=rect.bottom+h+18<=innerHeight?rect.bottom+7:rect.top-h-7;
+      menu.style.top=Math.max(10,Math.min(innerHeight-h-10,y))+'px';
+      (current()||buttons()[0])?.focus({preventScroll:true});
+    });
+    menu.addEventListener('click',e=>{
+      if(!e.target.closest('button:enabled'))return;
+      menu.hidePopover();sync();trigger.focus({preventScroll:true});
+    });
+    menu.onkeydown=e=>{
+      if(!['ArrowDown','ArrowUp','Home','End'].includes(e.key))return;
+      const list=buttons().filter(b=>!b.disabled),at=list.indexOf(e.target);
+      const index=e.key==='Home'?0:e.key==='End'?list.length-1:at+(e.key==='ArrowDown'?1:-1);
+      e.preventDefault();list[(index+list.length)%list.length]?.focus();
+    };
+    if(!multiple)window.researchSwipe(trigger,step=>{
+      const choices=buttons().filter(b=>!b.disabled&&b.hasAttribute('aria-pressed'));
+      const next=choices[choices.indexOf(current())+step];
+      if(!next)return false;
+      next.click();sync();return true;
+    });
+    return trigger;
   };
   const key = 'market-start-version';
   function remember(mode) {

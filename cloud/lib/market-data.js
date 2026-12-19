@@ -11,7 +11,7 @@ const pickAll = (rows, keys) => (rows || []).map((r) => pick(r, keys));
 const last = (rows, n) => (rows || []).slice(-n);
 const pickEntries = (obj, fn) => Object.fromEntries(Object.entries(obj || {}).map(([k, v]) => [k, fn(v)]));
 
-const OHLC = ["date", "open", "high", "low", "close", "amount"];
+const OHLC = ["date", "open", "high", "low", "close", "amount", "volume"];
 const PERIOD_OHLC = ["date", "start", "end", "open", "high", "low", "close", "amount"];
 
 function analysisView(a) {

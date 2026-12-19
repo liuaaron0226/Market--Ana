@@ -75,30 +75,30 @@ def journey(engine, width):
         p.mouse.move(box['x']+box['width']*.2,box['y']+108,steps=6)
         p.mouse.up()
         assert '合成公司2' in loc('#ideas').inner_text() and '100.00' in loc('#ideas article').inner_text()
-        mid=loc('[data-kind=mid]').bounding_box();short=loc('[data-kind=short]').bounding_box()
-        p.mouse.move(mid['x']+20,mid['y']+15);p.mouse.down()
-        p.mouse.move(short['x']+20,short['y']+15,steps=5)
+        choice=loc('[data-choice=kind]');choice.scroll_into_view_if_needed();mid=choice.bounding_box()
+        p.mouse.move(mid['x']+20,mid['y']+18);p.mouse.down()
+        p.mouse.move(mid['x']+100,mid['y']+18,steps=5)
         assert loc('[data-kind=short]').get_attribute('aria-pressed')=='true'
         assert '順勢波段' in loc('#ideas').inner_text()
         p.mouse.up()
-        loc('[data-kind=day]').click()
+        loc('[data-choice=kind]').click();loc('[data-kind=day]').click()
         assert '非弱市' in loc('#ideas').inner_text()
         for key in ['short','long','swing','mid']:
-            loc(f'[data-kind={key}]').click()
+            loc('[data-choice=kind]').click();loc(f'[data-kind={key}]').click()
             assert loc('#ideas [data-pick="1100"]').count()==1
-        loc('[data-period=ytd]').click()
+        loc('[data-choice=period]').click();loc('[data-period=ytd]').click()
         assert '不排名' in active.inner_text() and '合成主動' not in active.inner_text()
         assert not active.locator('.row').count() and loc('#navRanks [aria-pressed=true]').get_attribute('data-period')=='ytd'
-        loc('[data-period="3m"]').click();assert '合成主動' in active.inner_text()
+        loc('[data-choice=period]').click();loc('[data-period="3m"]').click();assert '合成主動' in active.inner_text()
         assert p.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
         if os.getenv('RESEARCH_MARKET_CHECK'):
             actual = json.loads(Path(os.environ['RESEARCH_MARKET_CHECK']).read_bytes())
             assert actual['day']==day and actual['index_close']==rows[-1]['close']
             payload.update(market=actual, nav=None)
-            loc('#refresh').click()
+            p.reload(wait_until='networkidle')
             loc('#navRanks').filter(has_text='尚未就緒').wait_for()
             for key,group in actual['groups'].items():
-                loc(f'[data-kind={key}]').click()
+                loc('[data-choice=kind]').click();loc(f'[data-kind={key}]').click()
                 for i,item in enumerate(group['items']):
                     if i:
                         loc('#ideas article').press('ArrowRight')
@@ -106,9 +106,10 @@ def journey(engine, width):
                     assert item['name'] in loc('#ideas article').inner_text()
                     assert len(loc('#ideas article svg').all())==1
         payload['day']='2000-01-01'
-        loc('#refresh').click()
+        p.reload(wait_until='networkidle')
         loc('#ideas').filter(has_text='尚無同日').wait_for()
         assert '合成公司' not in loc('#ideas').inner_text()
+        if loc('#deskHandle').is_visible():loc('#deskHandle').click()
         loc('nav a[href="#market"]').click()
         loc('#close').wait_for()
         assert loc('#market .links').count()==0

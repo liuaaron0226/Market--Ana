@@ -172,7 +172,7 @@ try {
   }
   if(listed)return singleStock(await analysis);
   delete document.body.dataset.ready;
-  document.getElementById('loadMessage').textContent='本月研究資料尚未齊備，請回研究台重新整理。';
+  document.getElementById('loadMessage').textContent='本月研究資料尚未齊備，請稍後再查看。';
 }
 
 }
@@ -402,6 +402,7 @@ function singleStock(data){
   }
   chart.before(rail);rail.firstChild.click();
   if(!minutes.hidden)rail.prepend(minutes);
+  window.deskChoice(rail,'unit','圖表週期');
 }
 
 function applyCurrentMonth(pack,release,overview){
@@ -2889,6 +2890,13 @@ chartPanel.innerHTML=`<div class="plotCommands">
 <div id="toolsBox" hidden><button data-back aria-label="收起工具">關閉工具 ×</button><div id="toolRail"><button id="levels">前高低</button>${Object.entries(shapes).map(([k,v])=>`<button data-shape="${k}">${v}</button>`).join('')}<button id="bb">布林</button>${[5,10,20,60,120,240].map(n=>`<button data-ma="${n}">MA${n}</button>`).join('')}<button id="removeTool" disabled>刪選線</button></div></div></div>
 <div id="prices"></div><div id="refLegend"></div><div id="pricePane"></div><div id="plotTools" hidden></div><div id="osc"></div>`;
 const inside=s=>$(s,chartPanel);
+const cycles=inside('.cycle');
+for(const button of cycles.children)button.textContent=button.getAttribute('aria-label');
+const cycleChoice=window.deskChoice(cycles,'cycle','圖表週期');
+if(cycleChoice&&accountStock){
+  const minute=el('button','','分時');minute.dataset.techMinutes='';
+  minute.onclick=()=>$('#stockMinutes').click();cycles.prepend(minute);
+}
 function barsAt(c,i,cycle){
   const b=BOOK[c],byDate=new Map();
   for(const [m,trades] of Object.entries(b.trades))if(m<=MONTHS[i])for(const row of trades)byDate.set(row[0],row);
@@ -2962,6 +2970,8 @@ function configurePanes(s){
   const keys=new Map([...s.switcher.querySelectorAll('[data-study]')].map(b=>[b.dataset.study,b]));
   s.root.prepend(s.switcher);
   for(const k of ['volume','foreign','trust','macd','kd','rsi'])s.switcher.append(keys.get(k));
+  const add=window.deskChoice(s.switcher,'panes','副圖',{host:inside('.chartToolbar'),multiple:true});
+  if(add)inside('.chartNav').before(add);
   const render=s.draw.bind(s);
   // The original single-pane painters share the main K chart's time axis and crosshair.
   s.draw=()=>{
@@ -2986,7 +2996,7 @@ function configurePanes(s){
     const close=el('button','dropPane','×');close.setAttribute('aria-label','移除'+button.textContent);
     close.onclick=()=>{
       const index=shown.indexOf(k);if(index<0)return;
-      shown.splice(index,1);refresh();button.focus({preventScroll:true});
+      shown.splice(index,1);refresh();(add||button).focus({preventScroll:true});
     };
     title.replaceChildren(el('span','indicatorName',button.textContent),close);
   }

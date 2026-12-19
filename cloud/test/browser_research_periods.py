@@ -51,11 +51,13 @@ def run(engine,width,height):
         assert aggregate==[[[300,3,None],[700,7,40]],[[600,6,None],[400,4,20]]]
         loc('#more').click();loc('#tabs button').nth(1).click();p.wait_for_timeout(450)
         for i,unit in enumerate(['日','週','月']):
-            loc('[data-cycle]').nth(i).click();p.wait_for_timeout(150)
+            loc('[data-choice=cycle]').click();loc('[data-cycle]').nth(i).click();p.wait_for_timeout(150)
+            loc('[data-choice=panes]').click()
             assert loc('#studyMenu button:visible').count()==6,unit+' K: studies missing'
+            p.keyboard.press('Escape')
             assert loc('#pricePane canvas').first.bounding_box()['height']>loc('#osc .kc-study-pane:visible').first.bounding_box()['height']*3
             for study in ['macd','kd','rsi','foreign','trust']:
-                loc('[data-study='+study+']').click()
+                loc('[data-choice=panes]').click();loc('[data-study='+study+']').click()
                 assert loc('#osc .kc-study-pane:visible canvas').count()>=2
                 loc('#osc .kc-study-pane:visible .dropPane').last.click()
             shot('chart'+str(i))
@@ -73,7 +75,7 @@ def run(engine,width,height):
         p.goto(BASE+'/v2/',wait_until='networkidle');shot('market')
         assert loc('.priceFigure').filter(has_text='成交密集').count()
         loc('[data-chip=volume]').click();shot('volume');loc('#chipDetail form button').click();loc('#chipDetail').wait_for(state='hidden')
-        loc('[data-lens=news]').click();shot('world')
+        loc('[data-choice=lens]').click();loc('[data-lens=news]').click();shot('world')
         assert not loc('[data-layout-choice]').count()
         print(engine.name,width,'periods, tools, stock news, market OK')
     finally:b.close()

@@ -82,6 +82,7 @@ def palettes(p):
 def atlas(p):
     loc=p.locator
     p.goto(BASE+'/v2/',wait_until='networkidle')
+    if loc('#deskHandle').is_visible():loc('#deskHandle').click()
     loc('#mapRoute').click();loc('#cv').wait_for();p.wait_for_timeout(1100)
     assert '2026-12-16' in loc('#top').inner_text()
     assert p.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
