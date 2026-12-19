@@ -53,9 +53,13 @@ def inspect(engine,width,height,layout='soft',code='6223'):
         p.goto(BASE+f'/v2/stock.html?code={code}&layout={layout}#market',wait_until='networkidle')
         loc('#book[open] #quickFacts').wait_for();shot('quick')
         p.evaluate('''() => {
-            window.loads=0;
+            window.loads=0;window.overviewLoads=0;
             const load=KChart.prototype.setData;
-            KChart.prototype.setData=function(...args){window.loads++;return load.apply(this,args)};
+            KChart.prototype.setData=function(...args){
+                if(this.host.matches('.pbGraph'))window.overviewLoads++;
+                else window.loads++;
+                return load.apply(this,args);
+            };
         }''')
         loc('#more').click();p.wait_for_timeout(480)
         tabs=loc('#tabs button');positions=[]
@@ -67,6 +71,7 @@ def inspect(engine,width,height,layout='soft',code='6223'):
             shot(str(i))
         print(key, 'tab tops', positions, 'K loads',p.evaluate('loads'), flush=True)
         assert max(positions)-min(positions)<=1,positions
+        assert p.evaluate('overviewLoads')<=1,'unnecessary overview chart data reload'
         assert p.evaluate('loads')==1,'unnecessary chart data reload'
         assert loc('#studyScroll').evaluate('e=>e.scrollWidth<=e.clientWidth+1')
         def drag(start,end):
@@ -78,7 +83,7 @@ def inspect(engine,width,height,layout='soft',code='6223'):
             p.mouse.up()
         drag(0,4);drag(4,1)
         assert p.evaluate('loads')==1
-        loc('[data-cycle="週"]').click();assert p.evaluate('loads')==2
+        loc('[data-choice=cycle]').click();loc('[data-cycle="週"]').click();assert p.evaluate('loads')==2
         loc('#enlarge').click();loc('#book.focused').wait_for();loc('#enlarge').click()
         tabs.nth(2).click();assert not loc('[data-step],#verify,[data-layout-choice]').count()
         tabs.nth(1).click();loc('#pricePane canvas').first.wait_for();assert p.evaluate('loads')==2
@@ -87,11 +92,11 @@ def inspect(engine,width,height,layout='soft',code='6223'):
         assert loc('#dailyRange').is_visible()
         assert '日低' in loc('#dailyRange').inner_text() and '日高' in loc('#dailyRange').inner_text()
         for lens in ['flow','brief','news']:
-            loc(f'[data-lens={lens}]').click()
+            loc('[data-choice=lens]').click();loc(f'[data-lens={lens}]').click()
             if lens=='flow':
                 loc('#screenRows a').first.wait_for()
                 assert loc('#screenRows a:visible').count()==5
-                loc('[data-flow-side=sell]').click()
+                loc('[data-choice=flow-side]').click();loc('[data-flow-side=sell]').click()
                 loc('#screenRows').filter(has_text='賣超').wait_for()
             if lens=='brief':
                 loc('#panel details').first.wait_for();loc('#panel summary').first.click()
@@ -100,6 +105,7 @@ def inspect(engine,width,height,layout='soft',code='6223'):
                 assert loc('#panel .newsEntry').count()>0
             shot(lens)
             assert loc('#panel').evaluate('e=>e.scrollWidth<=e.clientWidth+1')
+        if loc('#deskHandle').is_visible():loc('#deskHandle').click()
         loc('nav a[href="#settings"]').click()
         assert not loc('[data-layout-choice]').count()
         assert not errors,errors

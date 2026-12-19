@@ -61,6 +61,9 @@ def journey(browser, base, width, replay=False):
     p.on('pageerror',lambda e: errors.append(str(e)))
     p.route('**/*',lambda r:r.continue_() if r.request.url.startswith(base+'/') else r.abort())
     def hit(sel):
+        if sel.startswith('nav a') and loc('#deskHandle').is_visible():loc('#deskHandle').click()
+        for key in ('lens','screen'):
+            if sel.startswith('[data-'+key+'='):loc('[data-choice='+key+']').click()
         loc(sel).first.click()
         p.wait_for_timeout(250)
     def shot(name):
@@ -74,7 +77,7 @@ def journey(browser, base, width, replay=False):
         assert loc('#panel svg').count() == 1
         assert loc('#panel [data-average]').count()==2
         shot('market')
-        hit('[data-lens=flow]');loc('[data-screen=foreign_net_rank]').wait_for()
+        hit('[data-lens=flow]');loc('[data-choice=screen]').filter(has_text='外資').wait_for()
         loc('#screenRows a').first.wait_for()
         hit('[data-screen=trust_net_rank]');loc('#screenRows a').first.wait_for()
         shot('flows')

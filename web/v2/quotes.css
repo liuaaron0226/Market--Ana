@@ -1,3 +1,39 @@
+.deskOptions[popover]{position:fixed;inset:auto;margin:0;box-sizing:border-box;width:min(196px,100vw - 20px);max-height:min(342px,100dvh - 24px);overflow:auto;overscroll-behavior:contain;padding:7px;border:0;border-radius:21px;background:var(--tone-surface,var(--paper));color:var(--tone-ink,var(--ink));box-shadow:0 14px 35px rgb(var(--tone-shade)/.26),inset 1px 1px 2px #ffffff82;font-family:var(--sans)}
+.deskOptions:not(:popover-open){display:none!important}
+:is(#market,#ideas,#chipBody,#book,#pulse) .deskOptions[popover]>:is(#studyMenu,div):not([hidden]){display:grid;grid-template-columns:1fr;position:static;width:auto;height:auto;background:none;padding:0;margin:0;box-shadow:none;gap:2px}
+:is(#market,#ideas,#chipBody,#book,#pulse) .deskOptions[popover]>:is(#studyMenu,div) button:not([hidden]){display:flex;align-items:center;justify-content:space-between;flex:none;margin:0;width:100%;min-height:46px;padding:7px 16px;border:none;border-radius:16px;background:none;box-shadow:none;font:550 16px/1.4 var(--sans);color:inherit;cursor:pointer}
+:is(#market,#ideas,#chipBody,#book,#pulse) .deskOptions[popover]>:is(#studyMenu,div) button:is([aria-pressed=true],:hover:not(:disabled)){background:var(--tone-well,var(--well));box-shadow:var(--hollow,var(--well-shadow));color:var(--tone-accent,var(--accent))}
+.deskOptions button[aria-pressed=true]:after{content:'';width:6px;height:11px;border:solid currentColor;border-width:0 2px 2px 0;transform:translateY(-2px) rotate(45deg)}
+.deskOptions button:disabled{opacity:.45}
+button.deskChoice{display:inline-flex;align-items:center;justify-content:center;gap:10px;padding:0 14px;min-height:44px;min-width:0;border:none;border-radius:22px;background:var(--tone-well,var(--well));box-shadow:var(--hollow,var(--well-shadow));color:var(--tone-ink,var(--ink));font:600 16px/1.35 var(--sans);cursor:pointer;white-space:nowrap;touch-action:pan-y;user-select:none}
+button.deskChoice:after{content:'';width:6px;height:6px;flex:none;border:solid var(--tone-accent,var(--accent));border-width:0 1.6px 1.6px 0;transform:translateY(-2px) rotate(45deg)}
+button.deskChoice[aria-expanded=true]:after{transform:translateY(2px) rotate(225deg)}
+.marketModes{display:flex;align-items:center;gap:0;margin:15px 0;background:var(--well);box-shadow:var(--hollow);border-radius:24px;padding:3px}
+.marketModes:empty{display:none}
+.marketModes .deskChoice{position:relative;flex:1 1 auto;min-height:44px;padding:0 5px;background:none;box-shadow:none;gap:8px}
+.marketModes .deskChoice:not([hidden])~.deskChoice:before{content:'';position:absolute;left:0;width:1px;height:18px;background:var(--rule)}
+.marketModes .deskChoice:is([aria-expanded=true],:active){background:var(--paper);box-shadow:var(--key);color:var(--copper)}
+.marketModes:not(:has(.deskChoice:not([hidden])~.deskChoice:not([hidden]))){width:fit-content;padding-inline:12px}
+#ideas .deskChoice,#chipBody .deskChoice{margin:12px 0;min-width:106px;justify-content:space-between}
+#ideas :is(#pickHeading,#fundHeading){margin:0 0 12px;flex-wrap:wrap}
+#ideas :is(#pickHeading,#fundHeading) .deskChoice{margin:0}
+#pickHeading small{display:block;margin-top:5px;font-size:14px}
+#ideas .pickTerm{flex-wrap:wrap;gap:5px}
+#ideas .pickTerm .term,#ideas .fundPage>small{font-size:14px}
+#market .marketModes:has([data-choice=screen])+#panel{grid-template-columns:1fr}
+#market #panel[data-lens-view=flow] #screenRows{grid-column:1/-1}
+#quotes .indexStudies .kc-study-readout{font-size:15px;text-wrap:balance;word-break:keep-all}
+.marketHero #quoteNotice:not(:empty){font-size:14px}
+#book .ticker:has(#stockMinutes:not([hidden])){min-height:28px}
+#book.techOpen:has([data-tech-minutes]) #stockMinutes{display:none}
+#book .workbench .chartToolbar:has(.deskChoice){grid-template-columns:1.18fr 1.14fr .75fr 1.14fr .96fr;gap:2px}
+#book .workbench .chartToolbar:has(.deskChoice)>button,#book .workbench .chartToolbar:has(.deskChoice) .chartNav button{font-size:15px;gap:6px;color:var(--ink)}
+#book .workbench .chartToolbar:has(.deskChoice) button.deskChoice{background:none;box-shadow:none;padding:0;min-height:0}
+#book .workbench .chartToolbar:has(.deskChoice) button.deskChoice[aria-expanded=true]{background:var(--panel);box-shadow:var(--key-shadow)}
+:is(#book,#pulse) .playbookCard .pbBar:has(.deskChoice){display:flex;align-items:center;gap:12px;margin-top:10px}
+:is(#book,#pulse) .playbookCard .pbBar .pbRead{flex:1;min-width:0;font-size:14px;text-align:left;line-height:1.55;margin:0;text-wrap:balance}
+:is(#book,#pulse) .playbookCard .pbBar button.deskChoice,#pulse.singleQuote button.deskChoice{display:inline-flex;min-height:44px;padding:0 13px;font-size:16px;gap:8px;color:var(--ink);background:var(--well);box-shadow:var(--well-shadow)}
+#pulse.singleQuote button.deskChoice{margin:8px 0 12px}
 #quotes{--hair:var(--rule,var(--line));--mono:var(--sans);--faint:var(--dim);--gold:#956713;--slab:var(--tone-surface,#e5ece6)}
 :root:has(#marketPicker){--line:var(--rule);--accent:var(--copper);--bg:var(--paper);--study-dif:#315b97}
 dialog#quotes{box-sizing:border-box;position:fixed;inset:0;margin:auto;width:min(640px,96vw);max-width:none;height:fit-content;max-height:92dvh;overflow:auto;overscroll-behavior:contain;padding:clamp(14px,4vw,24px);border:0;border-radius:28px;color:var(--ink);background:var(--tone-surface,#e5ece6);font-family:var(--sans);box-shadow:0 18px 56px #14241c47}
@@ -7,7 +43,6 @@ dialog#quotes::backdrop{background:#14241c69}
 #quotes strong{font-size:21px}
 #quotes strong:empty{display:none}
 #quotes [data-dismiss]{font-size:22px;width:42px;padding:0}
-#quotes [data-reload]{margin:12px auto 0;display:block;font-size:13px}
 #quotes .switch{display:flex;gap:2px;border-radius:26px;padding:5px;background:var(--well);box-shadow:var(--hollow);touch-action:pan-y}
 #quotes .switch button{box-shadow:none;background:transparent;flex:1;min-width:0;padding:6px 2px;min-height:36px;font-size:14px}
 #quotes .switch [aria-pressed=true]{color:var(--key-ink,#301909);background:var(--active);box-shadow:var(--active-shadow)}
@@ -37,6 +72,13 @@ dialog#quotes::backdrop{background:#14241c69}
 #market #quotes [data-span]{min-height:44px;color:var(--dim);padding:2px;white-space:nowrap}
 #market #quotes [aria-pressed=true]{background:var(--well);box-shadow:var(--hollow);color:var(--copper)}
 #quotes :is(.ts-panel,#indexCandles),.singleChart{background:var(--well,var(--panel2));border-radius:21px;box-shadow:var(--hollow,var(--well-shadow));padding:12px 6px;min-width:0;overflow:hidden}
+#quotes .indexStudies{margin-top:5px;border-top:1px solid var(--rule)}
+#quotes .kc-study-title{display:none}
+#quotes .kc-study-readout{margin:0;padding:8px 7px 0;font:550 13px/1.5 var(--sans);font-variant-numeric:tabular-nums;color:var(--ink);overflow-wrap:anywhere}
+#quotes .kc-study-canvas{display:block;max-width:100%;cursor:crosshair}
+#quotes .kc-study-menu{display:grid;grid-template-columns:1.15fr 1.45fr 1fr 1fr 1.15fr;align-items:center;gap:1px;margin:0 2px}
+#quotes .kc-study-choice{padding:0;min-width:0;background:none;box-shadow:none;font-size:clamp(12px,3.5vw,14px);color:var(--dim);white-space:nowrap}
+#market #quotes .kc-study-choice[aria-pressed=true]{color:var(--copper);background:var(--paper);box-shadow:var(--key)}
 #quotes .ts-head{padding:0 7px 8px;display:grid}
 #quotes .ts-head :is(p,b,i){font-family:var(--sans);line-height:1.6;font-variant-numeric:tabular-nums}
 #quotes .ts-head b{font-size:14px}

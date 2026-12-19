@@ -104,7 +104,7 @@ def load_daily() -> tuple[list[dict[str, Any]], list[Path]]:
     require(len(index_files) == expected_months, f"日K月份原件應為 {expected_months}，實際 {len(index_files)}")
     require(len(turnover_files) == expected_months, f"成交金額月份原件應為 {expected_months}，實際 {len(turnover_files)}")
 
-    turnover_by_date: dict[str, int] = {}
+    turnover_by_date: dict[str, tuple[int, int | None]] = {}
     turnover_months: set[str] = set()
     for path in turnover_files:
         month = path.stem.rsplit("-", 1)[-1]
@@ -116,9 +116,12 @@ def load_daily() -> tuple[list[dict[str, Any]], list[Path]]:
         for row in rows:
             iso_date = roc_to_iso(row[0])
             if date.fromisoformat(iso_date) <= CUTOFF:
-                value = integer(row[2])
+                # 舊封存沒有欄名時只沿用金額，不能把缺量當成零股。
+                shares = str(row[1]).replace(",", "").strip()
+                known = payload.get("fields", [])[:3] == ["日期", "成交股數", "成交金額"]
+                value = (integer(row[2]), int(shares) if known and shares.isdecimal() else None)
                 if iso_date in turnover_by_date:
-                    require(turnover_by_date[iso_date] == value, f"成交金額重複且衝突：{iso_date}")
+                    require(turnover_by_date[iso_date] == value, f"成交金額或股數重複且衝突：{iso_date}")
                 turnover_by_date[iso_date] = value
 
     daily_by_date: dict[str, dict[str, Any]] = {}
@@ -141,7 +144,8 @@ def load_daily() -> tuple[list[dict[str, Any]], list[Path]]:
                 "high": number(row[2]),
                 "low": number(row[3]),
                 "close": number(row[4]),
-                "amount": turnover_by_date[iso_date],
+                "amount": turnover_by_date[iso_date][0],
+                "volume": turnover_by_date[iso_date][1],
             }
             if iso_date in daily_by_date:
                 require(daily_by_date[iso_date] == bar, f"日K 重複且衝突：{iso_date}")

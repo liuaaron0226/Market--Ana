@@ -3,7 +3,7 @@
   'use strict';
 
   const DPR = () => Math.max(1, Math.min(3, window.devicePixelRatio || 1));
-  const KNOWN_KINDS = ['volume', 'macd', 'kd', 'rsi', 'foreign', 'trust', 'dealer'];
+  const KNOWN_KINDS = ['volume', 'macd', 'kd', 'rsi', 'foreign', 'trust', 'dealer', 'institutions'];
   // 指標名稱（.kc-study-title）疊在指標區左上角：畫圖時上緣留這一條給它，線與柱不會壓到字。
   // 名稱的位置與字級在 chart-studies.css 的 .kc-study-head／.kc-study-title，兩邊要一起改。
   const TITLE_STRIP_PX = 20;
@@ -70,7 +70,8 @@
     return colors.get(name);
   }
 
-  // 法人買賣超的單位跟著圖走：大盤（成交金額圖）是億元，個股（成交量圖）是股數、顯示成張。
+  // 大盤法人是金額，即使旁邊的量能改用股數仍以億元顯示。
+  const institutionalKind = study => study.chart?.opts?.institutionalKind || study.volumeKind;
   function institutionalText(value, volumeKind, compact) {
     if (volumeKind === 'amount') return `${formatNumber(Math.abs(value), compact ? 0 : 1)}${compact ? '億' : ' 億元'}`;
     return `${formatNumber(Math.abs(value) / 1000, 0)}${compact ? '張' : ' 張'}`;
@@ -187,8 +188,8 @@
         this.panes.push(this.rsiPane);
       }
       this.institutionalPanes = {};
-      const institutionalLabels = { foreign: '外資買賣超', trust: '投信買賣超', dealer: '自營商買賣超' };
-      for (const kind of ['foreign', 'trust', 'dealer']) {
+      const institutionalLabels = { institutions: '三大法人合計', foreign: '外資買賣超', trust: '投信買賣超', dealer: '自營商買賣超' };
+      for (const kind of Object.keys(institutionalLabels)) {
         if (!this.kinds.includes(kind)) continue;
         const parts = this._makePane(kind, institutionalLabels[kind]);
         this.institutionalPanes[kind] = parts;
@@ -201,7 +202,7 @@
       this.switcher.hidden = true;
       this.switcher.setAttribute('role', 'group');
       this.switcher.setAttribute('aria-label', '切換指標');
-      const choiceLabels = { volume: volumeTitle, macd: 'MACD', kd: 'KD', rsi: 'RSI', foreign: '外資', trust: '投信', dealer: '自營商' };
+      const choiceLabels = { volume: volumeTitle, macd: 'MACD', kd: 'KD', rsi: 'RSI', foreign: '外資', trust: '投信', dealer: '自營商', institutions: '三大法人' };
       for (const kind of this.kinds) {
         const button = element('button', 'kc-study-choice', choiceLabels[kind]);
         button.type = 'button'; button.dataset.study = kind; button.dataset.menuClose = '';
@@ -328,7 +329,7 @@
       } else if (kind === 'kd' || kind === 'rsi') {
         canvas.setAttribute('aria-label', `${titleValue}副圖；日期尚無；數值範圍 0 到 100。`);
       } else {
-        canvas.setAttribute('aria-label', `${titleValue}副圖；日期尚無；單位：${this.volumeKind === 'amount' ? '億元' : '張'}。`);
+        canvas.setAttribute('aria-label', `${titleValue}副圖；日期尚無；單位：${institutionalKind(this) === 'amount' ? '億元' : '張'}。`);
       }
 
       pane.append(header, canvas);
@@ -568,6 +569,12 @@
         const x = Math.min(width - 2, geo.l + geo.pw + 7);
         return (context, text, y) => context.fillText(text, x, y);
       }
+      if (this.chart?.opts?.studyAxisGutter && width - geo.l - geo.pw >= 44) {
+        return (context, text, y) => {
+          context.save(); context.textAlign = 'right';
+          context.fillText(text, width - 2, y, width - geo.l - geo.pw - 4); context.restore();
+        };
+      }
       const x = geo.l + geo.pw - 4;
       return (context, text, y) => {
         context.save(); context.textAlign = 'right';
@@ -754,19 +761,19 @@
       context.fillStyle = token(this, '--dim'); context.font = `11px ${token(this, '--mono') || 'monospace'}`;
       context.textAlign = 'left'; context.textBaseline = 'middle';
       const axisText = this._axisText(width, range.geo);
-      axisText(context, institutionalText(amplitude, this.volumeKind, true), top + 3);
+      axisText(context, institutionalText(amplitude, institutionalKind(this), true), top + 3);
       if (height >= 66) axisText(context, '0', middle);
-      axisText(context, `−${institutionalText(amplitude, this.volumeKind, true)}`, bottom - 3);
+      axisText(context, `−${institutionalText(amplitude, institutionalKind(this), true)}`, bottom - 3);
       this._drawCrosshair(context, height, range);
       const level = { top, bottom, textAt: at => {
         const value = (middle - at) / ((bottom - top) / 2) * amplitude;
-        const size = this.volumeKind === 'amount' ? formatNumber(Math.abs(value), 1) : formatNumber(Math.abs(value) / 1000, 0);
+        const size = institutionalKind(this) === 'amount' ? formatNumber(Math.abs(value), 1) : formatNumber(Math.abs(value) / 1000, 0);
         return value > 0 ? `+${size}` : value < 0 ? `−${size}` : size;
       } };
       this._drawPicked(kind, context, width, height, range, y, index => {
         const value = range.candles[index] && range.candles[index][kind];
-        const lots = formatNumber(Math.abs(value) / 1000, 0);
-        return [{ name: '', value, text: value > 0 ? `+${lots}` : value < 0 ? `−${lots}` : lots, bg: value >= 0 ? token(this, '--up') : token(this, '--down') }];
+        const size = this.chart.opts?.institutionalKind === 'amount' ? formatNumber(Math.abs(value), 1) : formatNumber(Math.abs(value) / 1000, 0);
+        return [{ name: '', value, text: value > 0 ? `+${size}` : value < 0 ? `−${size}` : size, bg: value >= 0 ? token(this, '--up') : token(this, '--down') }];
       }, level);
     }
 
@@ -971,12 +978,12 @@
       const point = selectedIndex >= 0 && Array.isArray(this.chart.macd) ? this.chart.macd[selectedIndex] : null;
       for (const [kind, parts] of Object.entries(this.institutionalPanes || {})) {
         const net = candle && candle[kind];
-        const label = { foreign: '外資', trust: '投信', dealer: '自營商' }[kind];
+        const label = { foreign: '外資', trust: '投信', dealer: '自營商', institutions: '三大法人' }[kind];
         parts.readout.textContent = candle && finite(net)
-          ? `${date}｜${label} ${net > 0 ? '+' : net < 0 ? '−' : ''}${institutionalText(net, this.volumeKind)}`
+          ? `${date}｜${label} ${net > 0 ? '+' : net < 0 ? '−' : ''}${institutionalText(net, institutionalKind(this))}`
           : `${date}｜資料不足`;
         parts.canvas.setAttribute('aria-label', candle && finite(net)
-          ? `${label}買賣超；日期：${date}；${net >= 0 ? '買超' : '賣超'} ${institutionalText(net, this.volumeKind)}。`
+          ? `${label}買賣超；日期：${date}；${net >= 0 ? '買超' : '賣超'} ${institutionalText(net, institutionalKind(this))}。`
           : `${label}買賣超；日期：${date}；資料不足。`);
       }
       if (!candle) {

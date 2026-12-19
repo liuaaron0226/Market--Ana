@@ -54,17 +54,20 @@ def journey(engine,width,stale=False):
         assert DAY in loc('#studyStamp').inner_text()
         loc('#tabs button').nth(1).click()
         for i in range(3):
-            loc('[data-cycle]').nth(i).tap();shot('K'+str(i))
+            loc('[data-choice=cycle]').click();loc('[data-cycle]').nth(i).tap();shot('K'+str(i))
             assert DAY in loc('#studyStamp').inner_text()
             assert DAY in loc('#pricePane').get_attribute('aria-label')
             assert '3810' in loc('#prices').text_content().replace(',','')
+            loc('[data-choice=panes]').click()
             assert loc('#studyMenu button:visible').count()==6
+            p.keyboard.press('Escape')
         loc('#tabs button').nth(2).tap();shot('financial');assert '2026-11' in loc('#revMonth').inner_text() and '2026-Q3' in loc('#page').inner_text()
         loc('#tabs button').nth(3).tap();shot('chips');assert '12 個交易日' in loc('#page').inner_text()
         loc('#tabs button').nth(4).tap();shot('peers');assert '2026-12' in loc('#page').inner_text()
         goto('');shot('market');assert DAY in loc('#asOf').text_content() and '36,866.52' in loc('#close').inner_text()
         loc('[data-chip=volume]').click();shot('volume');assert DAY in loc('.chipSummary').inner_text()
         loc('#chipDetail form button').click();loc('#chipDetail').wait_for(state='hidden')
+        if loc('#deskHandle').is_visible():loc('#deskHandle').click()
         loc('a[href="#ideas"]').first.click();loc('#picks article').first.wait_for();assert loc('#ideaDay').inner_text()==DAY
         shot('ideas')
         assert loc('#navRanks .fundPage:not([inert]) .row').count()==5
@@ -72,10 +75,10 @@ def journey(engine,width,stale=False):
         assert DAY in loc('#chipBody').inner_text() and '2026-10' not in loc('#chipBody').inner_text()
         loc('#chipDetail form button').click();loc('#chipDetail').wait_for(state='hidden')
         for key,group in MARKET['groups'].items():
-            loc(f'[data-kind={key}]').click()
+            loc('[data-choice=kind]').click();loc(f'[data-kind={key}]').click()
             if group['items']:
                 assert loc('#picks article').get_attribute('data-pick')==group['items'][0]['code']
-        loc('[data-kind=mid]').click();target=MARKET['groups']['mid']['items'][0]
+        loc('[data-choice=kind]').click();loc('[data-kind=mid]').click();target=MARKET['groups']['mid']['items'][0]
         loc('#picks article a').click();loc('#book[open]').wait_for()
         assert DAY in loc('#ticker').text_content() and target['code'] in loc('#ticker').text_content()
         assert abs(float(loc('#price').inner_text().replace(',',''))-target['close'])<.005

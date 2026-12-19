@@ -90,6 +90,15 @@ test("資料包帶同一個版本，總覽不含明細與內部欄位", () => {
   assert.ok(!JSON.stringify(pack.overview).includes("C:/"), "不得含本機路徑");
 });
 
+test("大盤日 K 保留成交股數，舊包沒有股數時不可用金額代替", () => {
+  const r = raw();
+  r.analysis.daily[0].volume = 14971065133;
+  const { daily } = buildMarketPack(r).overview.analysis;
+  assert.equal(daily[0].volume, 14971065133);
+  assert.equal(daily[0].amount, 1e11);
+  assert.equal(daily[1].volume, undefined);
+});
+
 test("總覽保留畫面計算需要的完整序列（日K、法人、籌碼），指標只給最後 20 筆的柱值", () => {
   const r = raw();
   const { overview: o } = buildMarketPack(r);

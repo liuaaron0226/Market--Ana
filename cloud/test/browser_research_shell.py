@@ -22,6 +22,7 @@ def journey(engine,width,height):
             assert p.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
             p.screenshot(path=OUT/f'{width}-{name}.png')
         def go(section):
+            if l('#deskHandle').is_visible():l('#deskHandle').tap()
             l(f'nav a[href="#{section}"]').tap()
             l('nav a[aria-current=page][href="#'+section+'"]').wait_for()
             assert p.evaluate('window.sameShell===document.querySelector("nav")')
@@ -36,6 +37,10 @@ def journey(engine,width,height):
         assert view['y']+view['height']<=dock['y']+1,(view,dock)
         if width<960:assert dock['y']+dock['height']<=l('nav[data-desk-nav]').bounding_box()['y']
         assert l('#track').get_attribute('aria-valuetext')=='2026-12'
+        if width<960:
+            l('#deskHandle').wait_for(timeout=6500);shot('atlas-rest')
+            dock=l('#dock').bounding_box()
+            assert dock['y']+dock['height']<=l('#deskHandle').bounding_box()['y']
         l('#seg [data-m=foreign]').tap();p.wait_for_timeout(320)
         view=l('#view').bounding_box()
         assert view['y']+view['height']<=dock['y']+1,(view,dock)

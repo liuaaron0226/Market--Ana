@@ -20,8 +20,8 @@
 </head>
 <body>
   <header>
-    <a class="brand" href="#market"><svg aria-hidden="true" viewBox="0 0 36 36"><path fill="#8c3b19" d="M2 23l16 8 16-8v5l-16 8-16-8z"/><path fill="#c36025" d="M2 15l16 8 16-8v5l-16 8-16-8z"/><path fill="#e9a05d" d="M2 11l16-8 16 8-16 8z"/></svg>台股研究台 <small>V2</small></a>
-    <nav aria-label="研究台" data-desk-nav>
+    <button type="button" id="deskHandle" aria-controls="deskNav" aria-expanded="false" hidden></button>
+    <nav id="deskNav" aria-label="研究台" data-desk-nav>
       <a id="mapRoute" href="#atlas"><svg viewBox="0 0 24 24"><path d="M3 4h18v16H3zM12 4v16M3 11h9m0 3h9"/></svg>產業鏈</a>
       <a href="#ideas"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m16 8-3 5-5 3 3-5z"/></svg>機會</a>
       <a href="#market" aria-current="page"><svg viewBox="0 0 24 24"><path d="M5 3v4m0 10v4m7-19v3m0 9v6m7-16v7m0 7v4M3 7h4v10H3zM10 5h4v9h-4zM17 11h4v7h-4z"/></svg>市場</a>
@@ -30,7 +30,7 @@
     </nav>
   </header>
   <main>
-    <div class="line"><h1 id="title">市場環境</h1><button id="refresh" hidden>重新整理</button></div>
+    <div class="line"><h1 id="title">市場環境</h1></div>
     <p id="status" role="status">正在確認研究台權限…</p>
     <section id="atlas" aria-label="AI 產業鏈" hidden></section>
     <section id="settings" hidden>
@@ -85,8 +85,8 @@
     </section>
     <section id="ideas" hidden>
       <div class="sheet overview">
-        <section><div class="line"><h2>五策略選股</h2><small>收盤篩選 <time id="ideaDay"></time></small></div><div id="picks"></div><button class="historyLink" data-study="stock" aria-haspopup="dialog">本月走勢 ›</button></section>
-        <section class="side fundSide"><h2>主動 ETF 前五</h2><div id="navRanks"></div></section>
+        <section><div class="line" id="pickHeading"><div><h2>五策略選股</h2><small>收盤篩選 <time id="ideaDay"></time></small></div></div><div id="picks"></div><button class="historyLink" data-study="stock" aria-haspopup="dialog">本月走勢 ›</button></section>
+        <section class="side fundSide"><div class="line" id="fundHeading"><h2>主動 ETF 前五</h2></div><div id="navRanks"></div></section>
       </div>
     </section>
     <section id="portfolio" hidden>

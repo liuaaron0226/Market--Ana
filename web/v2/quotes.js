@@ -10,11 +10,12 @@
     <div class="switch" aria-label="圖表週期"><button data-span="trend">趨勢</button><button data-span="ts">分時</button><button data-span="daily">日 K</button><button data-span="weekly">週 K</button><button data-span="monthly">月 K</button></div>
     <p role="status" id="quoteNotice"></p>
     <div class="ts-panel" hidden><div class="ts-head"><p class="ts-quote" data-ts-quote></p><p class="ts-ohlc" data-ts-ohlc></p></div><div class="ts-chart" data-ts-chart></div></div>
-    <div id="indexCandles" hidden></div><button data-reload>重新整理</button>`;
+    <div id="indexCandles" hidden><div class="indexMain"></div><div class="indexStudies" hidden></div></div>`;
   if(!picker)document.body.append(dialog);
   const $=s=>dialog.querySelector(s);
   const notice=$('#quoteNotice'),rail=$('.switch'),time=$('.ts-panel'),panel=$('#indexCandles');
   let subject,span,chart,request,timer,version=0,market='twii';
+  let modes,spanChoice,studyChoice;
   const daily=new Map();
   function stop(){
     ++version;clearTimeout(timer);request?.abort();
@@ -51,6 +52,28 @@
     const noVolume=!code&&!data.series.some(row=>row.timestamp?.startsWith(day.date)&&Number(row.volume_raw)>0);
     return {kind,day,ref,open:q?.open,high,low,total:q?.volume_shares,noVolume,...ts.range({kind,ref,high,low,etf:code?.startsWith('00')})};
   }
+  function marketStudies(candles,rows,flows){
+    const byDay=new Map();
+    for(const row of flows||[])byDay.set(row.date,byDay.has(row.date)?null:row);
+    const kinds=['foreign','trust','dealer'];
+    let start=0;
+    for(const candle of candles){
+      // 以主圖的最後交易日分組；有缺日的欄位不能顯示成整週、整月合計。
+      const group=[];
+      while(start<rows.length&&rows[start].date<=candle.t)group.push(rows[start++]);
+      if(span==='monthly')candle.label=candle.t.slice(0,7).replace('-',' / ');
+      if(span==='weekly')candle.label=group[0].date.slice(5).replace('-','/')+'–'+candle.t.slice(5).replace('-','/');
+      if(!group.every(r=>Number.isSafeInteger(r.volume)&&r.volume>=0))candle.volume=null;
+      const totals=[];
+      for(const key of kinds){
+        const values=group.map(r=>byDay.get(r.date)?.[key]?.net);
+        if(!values.every(Number.isFinite))continue;
+        const sum=values.reduce((a,b)=>a+b,0);
+        candle[key]=sum/1e8;totals.push(sum);
+      }
+      if(totals.length===3)candle.institutions=totals.reduce((a,b)=>a+b,0)/1e8;
+    }
+  }
   async function load(poll=false){
     stop();
     if(!subject||!active()||document.hidden)return;
@@ -63,14 +86,15 @@
       $('[data-span=trend]').hidden=foreign;
     }
     rail.hidden=!!stock||key==='nq_fut';
+    if(spanChoice)spanChoice.hidden=rail.hidden;
+    if(studyChoice)studyChoice.hidden=foreign||timed||trend;
     for(const b of rail.children)b.setAttribute('aria-pressed',String(b.dataset.span===span));
-    $('[data-reload]').hidden=true;
     if(!poll){panel.hidden=time.hidden=true;notice.textContent=trend?'':'讀取中…';}
     if(trend)return;
     request=new AbortController();const {signal}=request;
     try{
       await Promise.all([timed?import('/time-share.js'):null,stock?import('/intraday.js'):import('/market-index.js'),
-        !timed&&!window.KChart?import('/kchart.js'):null]);
+        !timed&&!window.KChart?import('/kchart.js'):null,!timed&&!window.ChartStudies?import('/chart-studies.js'):null]);
       if(id!==version||!active())return;
       const item=window.MarketIndex?.LIST.find(row=>row.key===key);
       if(timed){
@@ -98,10 +122,25 @@
         const rows=data.candles,last=rows.at(-1);
         if(!isCurrent(last?.date)||!rows.every((r,i)=>[r.open,r.high,r.low,r.close].every(n=>Number.isFinite(n)&&n>0)&&(!i||rows[i-1].date<r.date)))throw new Error();
         const candles=window.MarketIndex.candles(rows,span);
-        panel.hidden=false;
-        chart ||= new window.KChart(panel,{deskInk:window.researchInk,height:()=>Math.min(340,Math.max(195,innerHeight*.39)),macd:false,inlineAxis:true,
-          fitCandles:true,twoAxisPinch:true,maPeriods:window.researchChart?.ma||[5,20],legend:false});
-        chart.setData(candles,{unit:{daily:'日',weekly:'週',monthly:'月'}[span],count:innerWidth<600?45:80});
+        if(!foreign)marketStudies(candles,rows,subject.institutional);
+        const studyHost=$('.indexStudies');
+        panel.hidden=false;studyHost.hidden=foreign;
+        if(!chart){
+          const height=()=>innerWidth<600&&!studyHost.hidden?Math.min(310,Math.max(195,innerHeight-548)):Math.min(340,Math.max(195,innerHeight*.39));
+          chart=new window.KChart($('.indexMain'),{deskInk:window.researchInk,height,macd:false,inlineAxis:true,
+            studyHost,volumeKind:'volume',institutionalKind:'amount',studyAxisGutter:true,periodStudies:true,studyHeight:()=>92,
+            studies:['volume','institutions','foreign','trust','dealer'],fitCandles:true,twoAxisPinch:true,maPeriods:window.researchChart?.ma||[5,20],legend:false});
+          chart.studies.switcher.hidden=false;
+          studyChoice=window.deskChoice(chart.studies.switcher,'study','副圖',{host:modes});
+          if(studyChoice)studyChoice.hidden=foreign;
+          chart.studies.root.setAttribute('aria-label','加權指數副圖');
+        }
+        if(!foreign&&!subject.initialized){
+          subject.initialized=true;
+          chart.studies.active=Number.isFinite(candles.at(-1).volume)?'volume':'institutions';
+        }
+        const count=!foreign&&span==='monthly'?(innerWidth<600?12:24):innerWidth<600?45:80;
+        chart.setData(candles,{unit:{daily:'日',weekly:'週',monthly:'月'}[span],count});
         const session=item?.zone==='us'?'美東 ':foreign?'當地 ':'';
         const basis=last.provisional===true?'盤中暫估':'收盤';
         notice.textContent=`${session}${last.date} · ${basis} ${last.close.toLocaleString('en-US',{maximumFractionDigits:item?.digits||2})}${data.fetch?.ok===false?' · 暫未更新':''}`;
@@ -109,24 +148,34 @@
     }catch{
       if(id!==version)return;
       time.hidden=panel.hidden=true;
-      $('[data-reload]').hidden=false;
+      daily.delete(key);timer=setTimeout(()=>load(),30000);
       notice.textContent=`無法取得本月${timed?'分時':'K 線'}資料。`;
     }
   }
   rail.onclick=e=>{if(e.target.dataset.span){span=e.target.dataset.span;load();}};
-  $('[data-reload]').onclick=()=>{daily.clear();load();};
   if(picker){
     const title=picker.querySelector('h2'),choices=document.getElementById('marketSymbol');
     $('.quoteHeading').remove();
     picker.after(notice);
     dialog.append(rail);
+    const lens=document.querySelector('[data-lens]').parentElement;
+    modes=document.createElement('div');modes.className='marketModes';lens.before(modes);
+    window.deskChoice(lens,'lens','大盤解讀',{host:modes});
+    spanChoice=window.deskChoice(rail,'span','圖表週期',{host:modes});
     const reset=()=>{
+      modes.querySelectorAll('[data-choice=screen],[data-choice=flow-side],[data-choice=region]').forEach(b=>b.remove());
+      if(spanChoice)spanChoice.hidden=true;
+      if(studyChoice)studyChoice.hidden=true;
       leave();dialog.hidden=true;picker.open=false;market='twii';span='trend';notice.textContent='';
       title.textContent='加權指數';picker.closest('.marketHero').classList.remove('showSession');
       document.getElementById('panel').hidden=false;
     };
-    window.marketChart={reset,show(daily){
-      reset();dialog.hidden=false;subject={daily};load();
+    window.marketChart={reset,update(analysis){
+      if(!subject)return;
+      subject.daily=analysis.daily;subject.institutional=analysis.institutional;
+      daily.clear();load();
+    },show({daily,institutional}){
+      reset();dialog.hidden=false;subject={daily,institutional};load();
     }};
     document.addEventListener('click',e=>{if(!picker.contains(e.target))picker.open=false;});
     picker.onkeydown=e=>{if(e.key==='Escape'){picker.open=false;picker.querySelector('summary').focus();}};

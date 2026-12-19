@@ -245,7 +245,7 @@
       const {t,ph,lo,hi,start,l,step}=plot.geo;
       const bar=plot.candles[plot.hover>=0?plot.hover:plot.view.end-1];
       if(bar){
-        const text=`${bar.t.slice(5).replace('-','/')}　開 ${fmtPrice(bar.open)}　高 ${fmtPrice(bar.high)}　低 ${fmtPrice(bar.low)}　收 ${fmtPrice(bar.close)}`;
+        const text=`${bar.t.slice(5).replace('-','/')}　開\u00a0${fmtPrice(bar.open)}　高\u00a0${fmtPrice(bar.high)}　低\u00a0${fmtPrice(bar.low)}　收\u00a0${fmtPrice(bar.close)}`;
         if(quote.textContent!==text)quote.textContent=text;
       }
       const y=v=>t+ph*(hi-v)/(hi-lo);
@@ -330,6 +330,7 @@
       });
       b.dataset.pbCycle=cycle;b.setAttribute('aria-pressed',String(cycle===unit));rail.append(b);
     }
+    if(window.deskChoice(rail,'pb-cycle','圖表週期'))bar.append(quote);
     plot=new window.KChart(graph,{deskInk:window.researchInk,volumeStrip:true,hideBands:true,inlineAxis:true,fitCandles:true,periodStudies:true,legend:false,macd:false,twoAxisPinch:true,
       height:()=>Math.max(206,Math.min(300,Math.round(innerHeight*.301))),onDraw:updateAxis,
       densityBand:(data,start,end)=>window.researchPeriod.density(data.slice(start,end)),maPeriods:window.researchChart?.ma||[5,20]});
